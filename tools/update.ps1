@@ -72,7 +72,7 @@ if (-not $gradle) { Fail "Couldn't find Gradle $ver. Open the project in Android
 Log "Gradle: $gradle"
 
 # ---- Build
-$tasks = switch ($Only) { "tv" { @(":app:assembleRelease") } "phone" { @(":phone:assembleRelease") } default { @(":app:assembleRelease", ":phone:assembleRelease") } }
+$tasks = @(switch ($Only) { "tv" { @(":app:assembleRelease") } "phone" { @(":phone:assembleRelease") } default { @(":app:assembleRelease", ":phone:assembleRelease") } })
 Log "`nBuilding $($tasks -join ', ') ..."
 Push-Location $root
 $t0 = Get-Date

@@ -110,7 +110,17 @@ if ($Only -ne "phone") {
     if ($NoInstall) { Log "Not installing (-NoInstall)." }
     else {
         if (-not $Tv) { $tvFile = Join-Path $PSScriptRoot "tv-address.txt"; if (Test-Path $tvFile) { $Tv = (Get-Content $tvFile -TotalCount 1).Trim() } }
-        if (-not $Tv) { Fail "No TV address in tools\tv-address.txt" }
+        if (-not $Tv) {
+            # No saved address (fresh copy of the project): find the TV on the network and remember it.
+            Log "No TV address saved; looking for the TV on the network ..."
+            $ip = (& powershell -NoProfile -ExecutionPolicy Bypass -File (Join-Path $PSScriptRoot "find-tv.ps1") 2>$null | Select-Object -Last 1)
+            if ($ip -match '^\d+\.\d+\.\d+\.\d+$') {
+                $Tv = "${ip}:5555"
+                Set-Content -LiteralPath (Join-Path $PSScriptRoot "tv-address.txt") -Value $Tv -Encoding ASCII
+                Log "  Found the TV at $Tv (saved to tools\tv-address.txt)."
+            }
+        }
+        if (-not $Tv) { Fail "No TV address in tools\tv-address.txt, and the TV wasn't found on the network. Is it on?" }
         $adb = Join-Path $env:LOCALAPPDATA "Android\Sdk\platform-tools\adb.exe"
         & $adb connect $Tv 2>&1 | Out-Null
         $front = (& $adb -s $Tv shell "dumpsys activity activities | grep -m1 mResumedActivity" 2>&1) -join ""

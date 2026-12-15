@@ -56,6 +56,13 @@ if (-not $jdk) { Fail "Couldn't find Java (Android Studio's jbr folder)." }
 $env:JAVA_HOME = $jdk
 Log "Java:   $jdk"
 
+# ---- Android SDK: local.properties isn't in git, so a fresh copy of the project needs ANDROID_HOME.
+if (-not $env:ANDROID_HOME -and -not (Test-Path (Join-Path $root "local.properties"))) {
+    $sdk = Join-Path $env:LOCALAPPDATA "Android\Sdk"
+    if (-not (Test-Path $sdk)) { Fail "Couldn't find the Android SDK ($sdk). Open the project in Android Studio once." }
+    $env:ANDROID_HOME = $sdk
+}
+
 $wrapper = Get-Content (Join-Path $root "gradle\wrapper\gradle-wrapper.properties") -Raw
 $ver = [regex]::Match($wrapper, "gradle-([0-9.]+)-(bin|all)\.zip").Groups[1].Value
 $gHome = if ($env:GRADLE_USER_HOME) { $env:GRADLE_USER_HOME } else { Join-Path $env:USERPROFILE ".gradle" }

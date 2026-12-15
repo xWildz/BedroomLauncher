@@ -12,8 +12,8 @@ android {
         applicationId = "com.bedroom.remote"
         minSdk = 26
         targetSdk = 35
-        versionCode = 29
-        versionName = "3.8.1 Fireside Ferret"
+        versionCode = 30
+        versionName = "3.8.2 Fireside Ferret"
     }
 
     buildTypes {

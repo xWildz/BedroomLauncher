@@ -12,7 +12,7 @@ features use this TV's MStar chip service and may not work elsewhere.
 | Folder | What | Version |
 |---|---|---|
 | `app/` | **Bedroom Home**: the TV's home screen (Kotlin, Compose for TV), Android 7.0+ | **2.2.1** |
-| `phone/` | **TV Remote**: Android phone app (remote, gamepad, live view, games, bedroom settings, Share to TV), Android 8.0+ | **3.8.1 "Fireside Ferret"** |
+| `phone/` | **TV Remote**: Android phone app (remote, gamepad, live view, games, bedroom settings, Share to TV), Android 8.0+ | **3.8.2 "Fireside Ferret"** |
 | `tools/` | **TV Control Panel** and PC scripts (Windows, PowerShell) | panel **v4.2.1** |
 
 What changed in each version: [`CHANGELOG.md`](CHANGELOG.md).

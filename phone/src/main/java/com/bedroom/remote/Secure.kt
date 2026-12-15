@@ -107,11 +107,17 @@ object Signer {
 
     private fun same(a: String, b: String) = MessageDigest.isEqual(a.toByteArray(), b.toByteArray())
 
+    /**
+     * Added to this phone's clock when stamping requests, so they match the TV's clock. The TV refuses
+     * requests more than 5 minutes off its own time; when its clock is wrong it says by how much.
+     */
+    @Volatile var clockOffsetMs = 0L
+
     /** Opens a signed connection to http://<host>:8765/api/<action>?params. */
     fun open(host: String, key: String, action: String, params: List<Pair<String, String>>, method: String = "GET"): HttpURLConnection {
         val query = params.joinToString("&") { (a, b) -> a + "=" + URLEncoder.encode(b, "UTF-8") }
         val target = "/api/$action" + if (query.isNotEmpty()) "?$query" else ""
-        val ts = System.currentTimeMillis().toString()
+        val ts = (System.currentTimeMillis() + clockOffsetMs).toString()
         val nonce = ByteArray(16).also { rnd.nextBytes(it) }.let { hex(it) }
         val sig = hex(mac(key).doFinal("$method\n$target\n$ts\n$nonce".toByteArray(Charsets.UTF_8)))
         val conn = URL("http://$host:8765$target").openConnection() as HttpURLConnection

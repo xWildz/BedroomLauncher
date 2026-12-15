@@ -179,6 +179,9 @@ class TvClient(ctx: Context) {
     class Problem(val short: String, val detail: String)
     var problem by mutableStateOf<Problem?>(null)
         private set
+    /** How far the TV's clock is off (TV minus phone, minutes) when the remote is adjusting for it, else 0. */
+    var tvClockOffMin by mutableStateOf(0L)
+        private set
     var status by mutableStateOf<TvStatus?>(null)
         private set
     var apps by mutableStateOf<List<TvApp>>(emptyList())
@@ -299,6 +302,14 @@ class TvClient(ctx: Context) {
                 when (val r = once(host, action, params, if (attempt == 1) 3000 else 5000)) {
                     is Reply.Ok -> return@withContext ok(r)
                     is Reply.Forbidden -> {
+                        // The TV's clock is wrong: stamp requests with the TV's time instead and try again.
+                        // (Only within 30 days, and only once per call.) The signature and the one-time
+                        // nonce still protect every request.
+                        if (r.reason == "clock" && attempt == 1 && Math.abs(r.skewMin) in 1..43_200) {
+                            Signer.clockOffsetMs -= r.skewMin * 60_000
+                            tvClockOffMin = Signer.clockOffsetMs / 60_000
+                            continue
+                        }
                         when (r.reason) {
                             // Not the key: don't stop retrying, it connects as soon as the clock is fixed.
                             "clock" -> problem = clockProblem(r.skewMin)

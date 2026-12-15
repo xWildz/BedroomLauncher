@@ -186,6 +186,15 @@ fun RemoteApp(tv: TvClient) {
     }
 }
 
+private fun clockAmount(min: Long): String {
+    val m = Math.abs(min)
+    return when {
+        m >= 2 * 1440 -> "${m / 1440} days"
+        m >= 120 -> "${m / 60} hours"
+        else -> "$m minutes"
+    }
+}
+
 /** Why the TV can't be reached (or that it just restarted), with what to do. */
 @Composable
 private fun ConnectionNote(tv: TvClient) {
@@ -194,6 +203,9 @@ private fun ConnectionNote(tv: TvClient) {
         tv.online == false -> tv.problem?.detail ?: tv.offlineHint
         tv.online == true && up in 0..15 -> "The TV restarted $up min ago. The Bedroom tab shows why (TV health)."
         tv.online == true && tv.away -> "Away from home: connected through Tailscale. Live view uses more data on mobile."
+        tv.online == true && Math.abs(tv.tvClockOffMin) >= 5 -> "The TV's clock is about ${clockAmount(tv.tvClockOffMin)} " +
+            (if (tv.tvClockOffMin < 0) "behind" else "ahead") + ". The remote works around it, but the TV's alarm and bedtime " +
+            "use its clock: restart the TV to fix it (or tools\\tv-clock-restart.cmd on the PC)."
         else -> null
     } ?: return
     Text(

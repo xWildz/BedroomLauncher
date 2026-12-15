@@ -37,6 +37,28 @@ Device notes (what was changed on the TV and how to undo it): `DEVICES.md`.
 
 ## Building
 
+### Builds on GitHub
+
+Every push is built on GitHub (Actions → *Build APKs*); the APKs are under the run's *Artifacts*. A push to
+`main` also publishes them as the latest release, so updating needs no build on the PC:
+
+- **TV:** double-click `tools\update-from-github.cmd`. It downloads `Bedroom-Home.apk` from the latest release
+  and installs it over the current one, with the same checks as `update.cmd`.
+- **Phone:** open the latest release on GitHub on the phone and install `TV-Remote.apk`
+  (also saved to `releases\github\` by the script).
+
+**One-time setup:** GitHub must sign with this PC's Android key, or the APKs won't install over the ones you
+have. In PowerShell on the PC:
+
+```
+[Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore")) | Set-Clipboard
+```
+
+Then on GitHub: the repo → Settings → Secrets and variables → Actions → *New repository secret*, name
+`ANDROID_DEBUG_KEYSTORE`, paste, save. Until it's set, the GitHub build stops with a message saying so.
+
+### Building on the PC
+
 **One click:** double-click `tools\update.cmd`. It builds release versions of both apps, installs the TV app
 over the current one (same signing key, nothing is lost) and puts the phone APK in `releases\`. It only reopens
 the home screen if that was what was on screen. Log: `update-log.txt`. Bump `versionCode` first.
@@ -95,6 +117,7 @@ Or open this folder in Android Studio:
 |---|---|
 | `panel.ps1` | The control panel (started by `TV Control Panel.cmd`; lives in the tray); live view uses scrcpy in `tools\scrcpy` |
 | `update.cmd` / `update.ps1` | Build both apps (release) and install the TV app |
+| `update-from-github.cmd` | Install the TV app GitHub built (latest release), no build on the PC |
 | `fireplace_render.py` | Makes the Fireplace app's 4K video (python + ffmpeg) |
 | `restart-diag.cmd`, `probe.cmd` | Read-only checks: why the TV restarted; which TV features are available |
 | `photos.ps1` | Two-way photo frame sync |

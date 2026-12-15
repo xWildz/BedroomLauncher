@@ -4,8 +4,9 @@
 #   powershell -ExecutionPolicy Bypass -File tools\update.ps1            (both apps)
 #   powershell -ExecutionPolicy Bypass -File tools\update.ps1 -Only tv   (or -Only phone)
 #   -NoInstall builds without touching the TV.
+#   -FromGitHub skips building: downloads the APKs GitHub built from main (the latest release) and installs those.
 
-param([ValidateSet("all", "tv", "phone")][string]$Only = "all", [switch]$NoInstall, [switch]$Force, [string]$Tv = "")
+param([ValidateSet("all", "tv", "phone")][string]$Only = "all", [switch]$NoInstall, [switch]$Force, [string]$Tv = "", [switch]$FromGitHub)
 
 $ErrorActionPreference = "Continue"
 $root = Split-Path $PSScriptRoot -Parent
@@ -14,6 +15,31 @@ $log = Join-Path $root "update-log.txt"
 function Log([string]$s) { $s | Add-Content -LiteralPath $log -Encoding UTF8; Write-Host $s }
 function Fail([string]$s) { Log "FAILED: $s"; Log "RESULT: FAILED"; exit 1 }
 
+$tvApk = Join-Path $root "app\build\outputs\apk\release\app-release.apk"
+$phoneApk = Join-Path $root "phone\build\outputs\apk\release\phone-release.apk"
+$tvVer = $null; $phoneVer = $null
+
+if ($FromGitHub) {
+    # ---- Download what GitHub built (public repo: no sign-in needed)
+    $repo = "xWildz/BedroomLauncher"
+    try {
+        $relInfo = Invoke-RestMethod "https://api.github.com/repos/$repo/releases/latest" -Headers @{ "User-Agent" = "BedroomTV-update" }
+    } catch { Fail "Couldn't reach GitHub's latest release: $($_.Exception.Message)" }
+    Log "GitHub release: $($relInfo.name)"
+    $m = [regex]::Match($relInfo.name, "Bedroom Home (\S+) . TV Remote (.+)$")
+    if ($m.Success) { $tvVer = $m.Groups[1].Value; $phoneVer = $m.Groups[2].Value }
+    $dl = Join-Path $root "releases\github"
+    New-Item -ItemType Directory -Force -Path $dl | Out-Null
+    $tvApk = Join-Path $dl "Bedroom-Home.apk"
+    $phoneApk = Join-Path $dl "TV-Remote.apk"
+    foreach ($f in @(@{ n = "Bedroom-Home.apk"; p = $tvApk; need = ($Only -ne "phone") }, @{ n = "TV-Remote.apk"; p = $phoneApk; need = ($Only -ne "tv") })) {
+        if (-not $f.need) { continue }
+        Log "Downloading $($f.n) ..."
+        try {
+            Invoke-WebRequest "https://github.com/$repo/releases/latest/download/$($f.n)" -OutFile $f.p -UseBasicParsing
+        } catch { Fail "Download of $($f.n) failed: $($_.Exception.Message)" }
+    }
+} else {
 # ---- Java: the same one Android Studio uses for this project (.gradle\config.properties), then fallbacks.
 # Gradle 8.11 can't run on very new Java (Studio's own jbr may be newer), so a JDK 17-21 is preferred.
 $studioJdk = $null
@@ -52,6 +78,7 @@ $code = $LASTEXITCODE
 Pop-Location
 Log ("Build took {0:n0} s" -f ((Get-Date) - $t0).TotalSeconds)
 if ($code -ne 0) { Fail "Build failed (details above)." }
+}
 
 function Version([string]$gradleFile) {
     $g = Get-Content $gradleFile -Raw
@@ -62,9 +89,10 @@ function Version([string]$gradleFile) {
 
 # ---- Phone APK -> releases\
 if ($Only -ne "tv") {
-    $apk = Join-Path $root "phone\build\outputs\apk\release\phone-release.apk"
+    $apk = $phoneApk
     if (-not (Test-Path $apk)) { Fail "Phone APK missing: $apk" }
     $vc, $vn = Version (Join-Path $root "phone\build.gradle.kts")
+    if ($FromGitHub) { $vc = "from GitHub"; $vn = if ($phoneVer) { $phoneVer } else { "latest" } }
     $rel = Join-Path $root "releases"
     New-Item -ItemType Directory -Force -Path $rel | Out-Null
     $name = "TV-Remote-" + ($vn -replace '[^A-Za-z0-9.]+', '-') + ".apk"
@@ -74,10 +102,11 @@ if ($Only -ne "tv") {
 
 # ---- TV: install over the current version
 if ($Only -ne "phone") {
-    $apk = Join-Path $root "app\build\outputs\apk\release\app-release.apk"
+    $apk = $tvApk
     if (-not (Test-Path $apk)) { Fail "TV APK missing: $apk" }
     $vc, $vn = Version (Join-Path $root "app\build.gradle.kts")
-    Log "`nTV app $vn (code $vc) built."
+    if ($FromGitHub) { $vc = "from GitHub"; $vn = if ($tvVer) { $tvVer } else { "latest" } }
+    Log "`nTV app $vn (code $vc) ready."
     if ($NoInstall) { Log "Not installing (-NoInstall)." }
     else {
         if (-not $Tv) { $tvFile = Join-Path $PSScriptRoot "tv-address.txt"; if (Test-Path $tvFile) { $Tv = (Get-Content $tvFile -TotalCount 1).Trim() } }

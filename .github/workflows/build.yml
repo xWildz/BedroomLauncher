@@ -1,0 +1,91 @@
+# Builds both apps on every push. Each run keeps the APKs as a download (Actions tab → the run → Artifacts).
+# A push to main also publishes them as the latest GitHub release, which tools\update-from-github.cmd installs:
+#   https://github.com/xWildz/BedroomLauncher/releases/latest/download/Bedroom-Home.apk
+#   https://github.com/xWildz/BedroomLauncher/releases/latest/download/TV-Remote.apk
+#
+# Signing: the apps on the TV and phone are signed with the PC's Android debug key. GitHub has to use that
+# same key or the new APKs won't install over the old ones. It comes from the repository secret
+# ANDROID_DEBUG_KEYSTORE (the PC's %USERPROFILE%\.android\debug.keystore, base64). See README → "Builds on GitHub".
+
+name: Build APKs
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Use the PC's signing key
+        id: key
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_DEBUG_KEYSTORE }}
+        run: |
+          if [ -z "$KEYSTORE" ]; then
+            # Still build, so the code is checked, but keep nothing: APKs signed with another key won't
+            # install over the ones on the TV and phone.
+            echo "::warning::The ANDROID_DEBUG_KEYSTORE secret isn't set, so this run only checks that the code builds. No APKs are kept. See README, 'Builds on GitHub'."
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          mkdir -p ~/.android
+          echo "$KEYSTORE" | base64 -d > ~/.android/debug.keystore
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+
+      - name: Build
+        run: gradle :app:assembleRelease :phone:assembleRelease --console=plain --warning-mode=none
+
+      - name: Name the APKs
+        id: names
+        if: steps.key.outputs.signed == 'true'
+        run: |
+          ver() { sed -n 's/.*versionName *= *"\([^"]*\)".*/\1/p' "$1" | head -1; }
+          tv=$(ver app/build.gradle.kts)
+          phone=$(ver phone/build.gradle.kts)
+          mkdir -p out
+          cp app/build/outputs/apk/release/app-release.apk out/Bedroom-Home.apk
+          cp phone/build/outputs/apk/release/phone-release.apk out/TV-Remote.apk
+          echo "tv=$tv" >> "$GITHUB_OUTPUT"
+          echo "phone=$phone" >> "$GITHUB_OUTPUT"
+          echo "tag=tv-$tv-phone-$(echo "$phone" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+          echo "Bedroom Home $tv, TV Remote $phone" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.key.outputs.signed == 'true'
+        with:
+          name: apks-${{ steps.names.outputs.tag }}
+          path: out/*.apk
+
+      - name: Publish as the latest release (main only)
+        if: github.ref == 'refs/heads/main' && steps.key.outputs.signed == 'true'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.names.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          name: Bedroom Home ${{ steps.names.outputs.tv }} · TV Remote ${{ steps.names.outputs.phone }}
+          body: |
+            Built from ${{ github.sha }}. What changed: see CHANGELOG.md.
+            Install on the TV with tools\update-from-github.cmd; install TV-Remote.apk on the phone.
+          files: out/*.apk
+          make_latest: "true"
+          overwrite_files: true

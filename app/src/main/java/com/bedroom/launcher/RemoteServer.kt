@@ -203,6 +203,13 @@ class RemoteServer private constructor(private val app: Context) {
                     Req(out, key, null).json(403, """{"ok":false,"update":true,"error":"Update the TV Remote app, then scan the TV's QR code."}""")
                     return
                 }
+                Auth.clockSkew(headers)?.let { skew ->
+                    // The phone's and the TV's clocks disagree by more than 5 minutes, so every request
+                    // would be refused. Say so, and don't count it as an attack (a wrong clock must never
+                    // lock the phone out). Such a request can't get past the signature check anyway.
+                    Req(out, key, null).json(403, """{"ok":false,"error":"clock","skewMin":${skew / 60_000}}""")
+                    return
+                }
                 val nonce = Auth.verify(key, method, target, headers)
                 if (nonce == null) {
                     Auth.fail(ip)

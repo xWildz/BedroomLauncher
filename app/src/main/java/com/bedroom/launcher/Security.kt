@@ -119,6 +119,16 @@ object Auth {
     }
 
     /**
+     * How far the request's clock is from the TV's (sender minus TV, in ms) when that's more than the
+     * 5-minute window, else null (no timestamp, or close enough). Such a request can never pass [verify].
+     */
+    fun clockSkew(headers: Map<String, String>): Long? {
+        val ts = headers["x-ts"]?.toLongOrNull() ?: return null
+        val d = ts - System.currentTimeMillis()
+        return if (Math.abs(d) > WINDOW_MS) d else null
+    }
+
+    /**
      * Checks a request's signature. Returns its nonce if it's genuine and new, else null.
      * [target] = path + query exactly as sent.
      */

@@ -8,8 +8,8 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 
 | Current versions | |
 |---|---|
-| Bedroom Home (TV) | **2.2.0** (versionCode 43) |
-| TV Remote (phone) | **3.8 "Fireside Ferret"** (versionCode 28) |
+| Bedroom Home (TV) | **2.2.1** (versionCode 44) |
+| TV Remote (phone) | **3.8.1 "Fireside Ferret"** (versionCode 29) |
 | PC control panel | **v4.2.1** |
 
 > Older entries were reconstructed from the project notes and the APKs built along the way, so very early
@@ -18,6 +18,10 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## Bedroom Home (TV app)
+
+### 2.2.1 — 2026-12-14
+- When the phone's and the TV's clocks are more than 5 minutes apart, the TV now says so instead of
+  "bad signature", and these refusals no longer count toward the 5-minute lock-out.
 
 ### 2.2.0 — 2026-11-22
 - **Fireplace:** its own app in the TV's app list. A 4K fireplace (an original, computer-generated fire made by
@@ -163,6 +167,13 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## TV Remote (phone app)
+
+### 3.8.1 "Fireside Ferret" — 2026-12-14
+- When the TV refuses the phone, the app says why and what to do: the TV's clock is wrong (and by how much),
+  the pairing key isn't accepted, the TV blocked the phone for a few minutes, or the phone app needs updating.
+- "The TV is answering again. Tap Reconnect." is gone: it showed whenever the TV's port was open, even when
+  every request was failing. If the port is open but nothing replies, the app now says Bedroom Home is stuck
+  and to restart the TV.
 
 ### 3.8 "Fireside Ferret" — 2026-11-22
 - **Bedroom tab:** Internet speed card (test, verdict for 4K, history chart), TV info (search everything the TV

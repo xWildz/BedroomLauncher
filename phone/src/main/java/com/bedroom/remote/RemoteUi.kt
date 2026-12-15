@@ -191,7 +191,7 @@ fun RemoteApp(tv: TvClient) {
 private fun ConnectionNote(tv: TvClient) {
     val up = tv.status?.uptimeMin ?: -1
     val text = when {
-        tv.online == false -> tv.offlineHint
+        tv.online == false -> tv.problem?.detail ?: tv.offlineHint
         tv.online == true && up in 0..15 -> "The TV restarted $up min ago. The Bedroom tab shows why (TV health)."
         tv.online == true && tv.away -> "Away from home: connected through Tailscale. Live view uses more data on mobile."
         else -> null
@@ -209,6 +209,7 @@ private fun Header(tv: TvClient, onSettings: () -> Unit) {
     val (dot, line) = when {
         tv.tampered -> Warn to "Warning: a fake reply was blocked. Something on your Wi-Fi may be interfering."
         !tv.configured -> Warn to "Not paired yet"
+        tv.online == false && tv.problem != null -> Warn to tv.problem!!.short
         tv.badKey -> Warn to "Not accepted. Scan the QR code on the TV's Phone screen again."
         tv.online == false -> Warn to "Can't reach the TV"
         tv.online == true -> {

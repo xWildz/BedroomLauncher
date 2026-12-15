@@ -174,6 +174,11 @@ class TvClient(ctx: Context) {
         private set
     var badKey by mutableStateOf(false)
         private set
+
+    /** Why the TV is refusing this phone, when it's answering but saying no (null = no such problem). */
+    class Problem(val short: String, val detail: String)
+    var problem by mutableStateOf<Problem?>(null)
+        private set
     var status by mutableStateOf<TvStatus?>(null)
         private set
     var apps by mutableStateOf<List<TvApp>>(emptyList())
@@ -236,7 +241,8 @@ class TvClient(ctx: Context) {
 
     private sealed class Reply {
         class Ok(val j: JSONObject) : Reply()
-        object Forbidden : Reply()
+        /** [reason]: "clock" (clocks too far apart, by [skewMin]), "update" (old app), else the key. */
+        class Forbidden(val reason: String, val skewMin: Long) : Reply()
         object Busy : Reply()
         object Failed : Reply()
     }
@@ -249,7 +255,15 @@ class TvClient(ctx: Context) {
         conn.useCaches = false
         try {
             when (conn.responseCode) {
-                403 -> Reply.Forbidden
+                403 -> {
+                    // Unsigned, so only used to explain the refusal, never to change anything.
+                    val j = try {
+                        JSONObject(conn.errorStream?.bufferedReader()?.use { it.readText() } ?: "{}")
+                    } catch (e: Exception) {
+                        JSONObject()
+                    }
+                    Reply.Forbidden(j.optString("error"), j.optLong("skewMin"))
+                }
                 429 -> Reply.Busy
                 else -> Reply.Ok(JSONObject(body(conn)))
             }
@@ -275,6 +289,7 @@ class TvClient(ctx: Context) {
             if (badKey && action != "connectkeys") return@withContext null
             fun ok(r: Reply.Ok): JSONObject {
                 badKey = false
+                problem = null
                 failures = 0
                 online = true
                 return r.j
@@ -283,12 +298,36 @@ class TvClient(ctx: Context) {
             for (attempt in 1..2) {
                 when (val r = once(host, action, params, if (attempt == 1) 3000 else 5000)) {
                     is Reply.Ok -> return@withContext ok(r)
-                    Reply.Forbidden -> {
-                        badKey = true
+                    is Reply.Forbidden -> {
+                        when (r.reason) {
+                            // Not the key: don't stop retrying, it connects as soon as the clock is fixed.
+                            "clock" -> problem = clockProblem(r.skewMin)
+                            "update" -> {
+                                badKey = true
+                                problem = Problem(
+                                    "TV wants a newer phone app",
+                                    "Update the TV Remote app, then scan the QR code on the TV's Phone screen.",
+                                )
+                            }
+                            else -> {
+                                badKey = true
+                                problem = Problem(
+                                    "Pairing key not accepted",
+                                    "The TV didn't accept this phone's pairing key. Check the TV's date & time is right " +
+                                        "(Settings → Device Preferences → Date & time, set to automatic), then scan the QR " +
+                                        "code on the TV's Phone screen again.",
+                                )
+                            }
+                        }
                         online = false
                         return@withContext null
                     }
                     Reply.Busy -> { // briefly blocked by the TV: back off
+                        problem = Problem(
+                            "TV blocked this phone for a few minutes",
+                            "The TV blocked this phone for 5 minutes after too many refused requests. Wait 5 minutes " +
+                                "without tapping Reconnect, then tap it once.",
+                        )
                         online = false
                         return@withContext null
                     }
@@ -304,9 +343,29 @@ class TvClient(ctx: Context) {
                 }
             }
             failures++
-            if (failures >= 2) online = false
+            if (failures >= 2) {
+                online = false
+                problem = null // not a refusal: diagnoseOffline() works out why
+            }
             null
         }
+
+    /** [skewMin] = phone minus TV. */
+    private fun clockProblem(skewMin: Long): Problem {
+        val m = Math.abs(skewMin)
+        val amount = when {
+            m >= 2 * 1440 -> "${m / 1440} days"
+            m >= 120 -> "${m / 60} hours"
+            else -> "$m minutes"
+        }
+        val which = if (skewMin > 0) "behind" else "ahead of"
+        return Problem(
+            "TV clock is wrong",
+            "The TV's clock is about $amount $which this phone's, so it refuses every request. On the TV: " +
+                "Settings → Device Preferences → Date & time, set it to automatic (or fix it by hand), then tap " +
+                "Reconnect. If the phone's own time is wrong, fix that instead.",
+        )
+    }
 
     /** Fire-and-forget command. Volume and play/pause go the instant way (see KeySender). */
     fun send(scope: CoroutineScope, action: String, vararg params: Pair<String, String>) {
@@ -389,7 +448,9 @@ class TvClient(ctx: Context) {
             false
         }
         offlineHint = when {
-            open(8765) -> "The TV is answering again. Tap Reconnect."
+            // Bedroom Home's port is open but requests failed without a refusal: the app is stuck.
+            open(8765) -> "Bedroom Home on the TV is running but not replying. Restart the TV (or unplug it for " +
+                "30 seconds), wait a minute, then tap Reconnect."
             open(5555) -> "The TV is on the network but Bedroom Home is still starting (it may have just restarted). Give it a minute."
             awayHost.isNotBlank() -> "Can't reach the TV at home or through Tailscale. Away from home? Check Tailscale is " +
                 "connected on your phone. Otherwise the TV may be restarting (wait a minute), turned fully off with its own " +
@@ -415,6 +476,7 @@ class TvClient(ctx: Context) {
     suspend fun reconnect() {
         online = null
         badKey = false
+        problem = null
         status = null
         call("connectkeys")
         refreshStatus()

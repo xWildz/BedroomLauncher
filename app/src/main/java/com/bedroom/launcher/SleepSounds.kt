@@ -93,6 +93,8 @@ object SleepSoundEngine {
     @Volatile private var want: String? = null
     @Volatile private var gainTarget = 0.6
     @Volatile private var endAtMs = 0L
+    /** 1 = normal. The Fireplace turns the crackle down for a moment while something else is going on. */
+    @Volatile var duck = 1.0
     @Volatile private var thread: Thread? = null
     private val main = Handler(Looper.getMainLooper())
 
@@ -162,7 +164,7 @@ object SleepSoundEngine {
                     } else if (left < FADE_OUT_S) timerScale = left / FADE_OUT_S
                 }
                 // Switching sounds: the old one fades to silence first, then the new one fades in.
-                val goal = if (target != null && target == current) gainTarget * timerScale else 0.0
+                val goal = if (target != null && target == current) gainTarget * timerScale * duck else 0.0
                 val step = 1.0 / (RATE * FADE_IN_S)
                 for (i in 0 until n) {
                     gain += (goal - gain).coerceIn(-step * 3, step)
@@ -193,7 +195,6 @@ object SleepSoundEngine {
 
     /** Noise shapers. Everything is per-sample math on the audio thread; nothing is allocated per sample. */
     private val DROP_DECAY = exp(-1.0 / (RATE * 0.004))
-    private val CRACK_DECAY = exp(-1.0 / (RATE * 0.0025))
     private val CLACK_DECAY = exp(-1.0 / (RATE * 0.02))
     private val BUBBLE_DECAY = exp(-1.0 / (RATE * 0.03))
 
@@ -247,25 +248,8 @@ object SleepSoundEngine {
             return Pair(lpL * 1.4 + brownL * 1.2 + d * (1 - dropPan), lpR * 1.4 + brownR * 1.2 + d * dropPan)
         }
 
-        // ---- fireplace: a low roar with crackles and the odd pop
-        private var crack = 0.0; private var crackPan = 0.5; private var crackHp = 0.0; private var crackPrev = 0.0
-        private var roar = 0.0; private var roar2 = 0.0
-        private fun fire(): Pair<Double, Double> {
-            roar += 0.02 * (white() - roar); roar2 += 0.02 * (roar - roar2)
-            val flutter = 0.7 + 0.3 * sin(sec() * 2.1) * sin(sec() * 0.7 + 1)
-            val p = rnd.nextDouble()
-            if (p < 0.00022) { crack = 0.9 + rnd.nextDouble() * 0.6; crackPan = rnd.nextDouble() }       // pop
-            else if (p < 0.0022) { crack = maxOf(crack, 0.15 + rnd.nextDouble() * 0.35); crackPan = rnd.nextDouble() } // crackle
-            var c = 0.0
-            if (crack > 0.002) {
-                val w = white()
-                crackHp = 0.6 * (crackHp + w - crackPrev); crackPrev = w   // bright, snappy
-                c = crackHp * crack
-                crack *= CRACK_DECAY
-            }
-            val base = roar2 * 6.0 * flutter + pink() * 0.05
-            return Pair(base + c * (1 - crackPan), base + c * crackPan)
-        }
+        // ---- fireplace: see FireSound.kt
+        private val fireSound = FireSound(RATE, rnd)
 
         // ---- night train: rumble and the "clack-clack" of wheels over rail joints
         private var clack = 0.0; private var clackLp = 0.0; private var trainLp = 0.0; private var trainLp2 = 0.0
@@ -349,7 +333,7 @@ object SleepSoundEngine {
                     Pair(lpL * 1.4 + brownL * 1.2 + d * (1 - dropPan), lpR * 1.4 + brownR * 1.2 + d * dropPan)
                 }
                 "storm" -> storm()
-                "fire" -> fire()
+                "fire" -> { fireSound.next(); Pair(fireSound.l, fireSound.r) }
                 "train" -> train()
                 "crickets" -> crickets()
                 "brook" -> brook()

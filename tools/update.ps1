@@ -149,18 +149,6 @@ if ($Only -ne "phone") {
         }
         $now = (& $adb -s $Tv shell "dumpsys package com.bedroom.launcher | grep -m1 versionName" 2>&1) -join ""
         Log "  TV now has: $($now.Trim())"
-        # The Fireplace app's 4K video (made by tools\fireplace_render.py; too big to go inside the app).
-        $fire = Join-Path $PSScriptRoot "fireplace\fireplace-4k.mp4"
-        if (Test-Path $fire) {
-            $dest = "/sdcard/Android/data/com.bedroom.launcher/files/fireplace/fireplace-4k.mp4"
-            $have = ((& $adb -s $Tv shell "stat -c %s '$dest' 2>/dev/null" 2>&1) -join "").Trim()
-            if ($have -ne "$((Get-Item $fire).Length)") {
-                Log "Copying the fireplace video to the TV ($([math]::Round((Get-Item $fire).Length / 1MB)) MB) ..."
-                & $adb -s $Tv shell "mkdir -p /sdcard/Android/data/com.bedroom.launcher/files/fireplace" 2>&1 | Out-Null
-                $o = (& $adb -s $Tv push $fire $dest 2>&1) -join " "
-                Log "  $o"
-            }
-        }
     }
 }
 

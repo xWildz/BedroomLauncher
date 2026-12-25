@@ -8,7 +8,7 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 
 | Current versions | |
 |---|---|
-| Bedroom Home (TV) | **2.2.1** (versionCode 44) |
+| Bedroom Home (TV) | **2.3.0** (versionCode 45) |
 | TV Remote (phone) | **3.8.2 "Fireside Ferret"** (versionCode 30) |
 | PC control panel | **v4.2.1** |
 
@@ -18,6 +18,16 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## Bedroom Home (TV app)
+
+### 2.3.0 — 2026-12-25
+- **Fireplace, remade from scratch.** The flames are now a real 3D gas simulation burning around the logs (still
+  original, no footage), in a ray-traced brick hearth that is lit by those flames, so the walls, logs and floor
+  flicker with them. Charred logs, ash, uneven coals, drifting sparks, and a 30-second loop without a visible seam.
+- **New fire sound,** made live so it never repeats: soft flutter, crackles that come in bursts, the odd pop, and
+  a little echo from the firebox. The "Fireplace" sleep sound is the same one.
+- The videos are inside the app now. Nothing has to be copied from the PC, and the old copy on the TV is removed
+  the first time you open Fireplace.
+- Press the green button five times in the Fireplace. 🎅
 
 ### 2.2.1 — 2026-12-14
 - When the phone's and the TV's clocks are more than 5 minutes apart, the TV now says so instead of

@@ -92,7 +92,7 @@ Or open this folder in Android Studio:
 | `KeyInjector.kt`, `GamepadBridge.kt`, `UhidHelper.kt` | Remote keys and virtual gamepads |
 | `ScreenOff.kt` | Screen off / rest, backlight helper, broadcast receiver used by the PC panel |
 | `Health.kt` | Idle detection, health report, night clean-up, Wi-Fi repair, memory watchdog, temperature |
-| `Fireplace.kt`, `GameMode.kt`, `RetroCheats.kt`, `SpeedTest.kt` | Fireplace app, game picture mode, cheat files, speed test |
+| `Fireplace.kt`, `FireSound.kt`, `GameMode.kt`, `RetroCheats.kt`, `SpeedTest.kt` | Fireplace app and its live crackle, game picture mode, cheat files, speed test |
 | `TvInfo.kt`, `TvInfoUi.kt` | The TV info screen (chip and system details, read only) |
 | `Look.kt`, `UpNext.kt`, `SleepSounds.kt` | Weather background + seasonal themes, Up next, the Sleep Sounds app |
 | `NowPlaying.kt`, `SleepTimer.kt`, `Weather*.kt`, `Apps.kt`, `Favorites.kt`, `Retro*.kt`, `FileBrowser.kt` | as named |
@@ -118,7 +118,7 @@ Or open this folder in Android Studio:
 | `panel.ps1` | The control panel (started by `TV Control Panel.cmd`; lives in the tray); live view uses scrcpy in `tools\scrcpy` |
 | `update.cmd` / `update.ps1` | Build both apps (release) and install the TV app |
 | `update-from-github.cmd` | Install the TV app GitHub built (latest release), no build on the PC |
-| `fireplace_render.py` | Makes the Fireplace app's 4K video (python + ffmpeg) |
+| `fireplace_src/` | Makes the Fireplace app's two 4K videos (`make.sh`; Linux or WSL, gcc + python + ffmpeg, a few hours). Only needed to change them: the finished videos are in `app/src/main/res/raw` |
 | `restart-diag.cmd`, `probe.cmd` | Read-only checks: why the TV restarted; which TV features are available |
 | `photos.ps1` | Two-way photo frame sync |
 | `saves.ps1`, `roms.ps1` | RetroArch saves / games between PC and TV |

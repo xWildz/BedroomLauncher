@@ -8,6 +8,7 @@
 #   powershell -ExecutionPolicy Bypass -File tools\roms.ps1 -Push "C:\Users\you\Downloads\game.gba"
 # Use games you own.
 
+[CmdletBinding(PositionalBinding = $false)]   # so extra files land in -More, never in -Tv
 param(
     [switch]$Setup,
     [string[]]$Push,
@@ -29,6 +30,9 @@ $base = "/sdcard/Android/data/com.retroarch/files/ROMs"
 $baseForRetroArch = "/storage/emulated/0/Android/data/com.retroarch/files/ROMs"
 $oldBase = "/sdcard/ROMs"   # first attempt; RetroArch can't see it
 $ra = "com.retroarch"
+
+# Temporary folder for discs unpacked from a .zip (removed at the end).
+$tmpDiscs = Join-Path $(if ($env:TEMP) { $env:TEMP } else { [IO.Path]::GetTempPath() }) ("ra-discs-" + [guid]::NewGuid().ToString("N"))
 
 # File type -> folder (RetroArch picks the core when you load the game).
 $map = [ordered]@{
@@ -65,9 +69,68 @@ function FolderFor([string]$path) {
         } catch {}
         return "Other"
     }
+    if ($ext -eq ".bin") { return (BinFolder $path) }
     foreach ($k in $map.Keys) { if ($map[$k] -contains $ext) { return $k } }
     return "Other"
 }
+
+# A .bin can be a disc track (it must sit next to its .cue) or a Genesis cartridge. Disc tracks are always a
+# whole number of 2352-byte CD sectors, which cartridge sizes never are; Genesis games say SEGA at byte 256.
+function BinFolder([string]$path) {
+    $len = (Get-Item -LiteralPath $path).Length
+    if ($len -gt 0 -and $len % 2352 -eq 0) { return "PS1" }
+    try {
+        $fs = [IO.File]::OpenRead($path)
+        try {
+            $buf = New-Object byte[] 260
+            if ($fs.Read($buf, 0, 260) -eq 260 -and [Text.Encoding]::ASCII.GetString($buf, 256, 4) -eq "SEGA") { return "Genesis" }
+        } finally { $fs.Dispose() }
+    } catch {}
+    return "Other"
+}
+
+# The track files a .cue needs (they're named inside it), as full paths next to the .cue.
+function CueTracks([string]$cue) {
+    $dir = Split-Path -Parent $cue
+    foreach ($line in [IO.File]::ReadAllLines($cue)) {
+        if ($line -match '^\s*FILE\s+(?:"([^"]+)"|(\S+))') {
+            $n = if ($Matches[1]) { $Matches[1] } else { $Matches[2] }
+            Join-Path $dir ($n -split '[\\/]')[-1]
+        }
+    }
+}
+
+# The full list to send: a .cue brings its track files along, and a zipped disc (.cue + .bin) is unpacked,
+# because RetroArch can't play a disc from inside a .zip.
+function Expand-Games([string[]]$files) {
+    foreach ($f in $files) {
+        if (-not (Test-Path -LiteralPath $f)) { $f; continue }
+        $ext = [IO.Path]::GetExtension($f).ToLower()
+        if ($ext -eq ".zip") {
+            $isDisc = $false
+            try {
+                Add-Type -AssemblyName System.IO.Compression.FileSystem
+                $z = [IO.Compression.ZipFile]::OpenRead($f)
+                try { $isDisc = [bool]($z.Entries | Where-Object { $_.FullName -like "*.cue" }) } finally { $z.Dispose() }
+                if ($isDisc) {
+                    Write-Host "Unpacking the disc in $([IO.Path]::GetFileName($f)) ..."
+                    $dir = Join-Path $tmpDiscs ([guid]::NewGuid().ToString("N"))
+                    [IO.Compression.ZipFile]::ExtractToDirectory($f, $dir)
+                    $inside = @(Get-ChildItem -LiteralPath $dir -Recurse -File | Where-Object { $_.Extension -eq ".cue" } | ForEach-Object { $_.FullName })
+                    Expand-Games $inside
+                }
+            } catch { Write-Host "Couldn't unpack $([IO.Path]::GetFileName($f)): $_"; if ($isDisc) { continue } }
+            if (-not $isDisc) { $f }
+        } elseif ($ext -eq ".cue") {
+            $f
+            foreach ($t in @(CueTracks $f)) {
+                if (Test-Path -LiteralPath $t) { $Script:DiscTracks[$t] = $true; $t }
+                else { Write-Host "Missing: $([IO.Path]::GetFileName($f)) needs $([IO.Path]::GetFileName($t)) next to it. The game won't start without it." }
+            }
+        } else { $f }
+    }
+}
+$Script:DiscTracks = @{}   # track files a .cue named: always go next to it
 
 & $adb connect $Tv | Out-Null
 
@@ -120,11 +183,14 @@ if ($RestoreConfig) {
 }
 
 # A USB drive plugged into the TV takes new games (RetroArch's own folder on the drive, which it can always read).
-$usb = ("$(& $adb -s $Tv shell 'for x in /storage/*; do case "$x" in */emulated|*/self) ;; *) [ -d "$x" ] && [ -w "$x" ] && echo "$x";; esac; done | head -n 1' 2>$null)").Trim()
+# (Keep this command in its own variable: written inside "$(...)", its ')' ends that early and the script won't load.)
+$usbCmd = 'for x in /storage/*; do case $x in */emulated|*/self) ;; *) [ -d $x ] && [ -w $x ] && echo $x;; esac; done | head -n 1'
+$usb = ((& $adb -s $Tv shell $usbCmd 2>$null) -join "").Trim()
 $pushBase = if ($usb) { "$usb/Android/data/com.retroarch/files/ROMs" } else { $base }
 
 if ($Push) {
     if ($usb) { Write-Host "USB drive found on the TV ($usb): new games go there." }
+    $Push = @(Expand-Games $Push | Select-Object -Unique)
     foreach ($f in $Push) {
         if (-not (Test-Path -LiteralPath $f)) { Write-Host "Not found: $f"; continue }
         $ext = [IO.Path]::GetExtension($f).ToLower()
@@ -132,21 +198,27 @@ if ($Push) {
             Write-Host "Skipped $([IO.Path]::GetFileName($f)): unzip it on the PC first (RetroArch can't open .rar)."
             continue
         }
-        $folder = FolderFor $f
+        $folder = if ($Script:DiscTracks[$f]) { "PS1" } else { FolderFor $f }
         $name = [IO.Path]::GetFileName($f)
         Write-Host ("Sending $name -> ROMs/$folder" + $(if ($usb) { " (USB drive)" } else { "" }) + " ...")
         & $adb -s $Tv shell "mkdir -p '$pushBase/$folder'" | Out-Null
         & $adb -s $Tv push $f "$pushBase/$folder/$name" 2>&1 | ForEach-Object { "$_" } | Select-Object -Last 1 | Write-Host
     }
+    if (Test-Path -LiteralPath $tmpDiscs) { Remove-Item -LiteralPath $tmpDiscs -Recurse -Force }
 }
 
 if ($List -or $Push) {
     Write-Host "`nOn the TV (ROMs folder):"
-    $dirs = (& $adb -s $Tv shell "ls -1 $base 2>/dev/null" | ForEach-Object { "$_".Trim() }) | Where-Object { $_ }
-    foreach ($d in $dirs) {
-        $n = [int]((& $adb -s $Tv shell "ls -1 '$base/$d' 2>/dev/null | wc -l" | Select-Object -First 1) -as [int])
-        if ($n -gt 0) { Write-Host ("  {0}: {1} file(s)" -f $d, $n) }
+    $total = 0
+    foreach ($r in @($base) + $(if ($usb) { @($pushBase) } else { @() })) {
+        $where = if ($r -eq $base) { "" } else { " (USB drive)" }
+        $dirs = (& $adb -s $Tv shell "ls -1 '$r' 2>/dev/null" | ForEach-Object { "$_".Trim() }) | Where-Object { $_ }
+        foreach ($d in $dirs) {
+            $n = [int]((& $adb -s $Tv shell "ls -1 '$r/$d' 2>/dev/null | wc -l" | Select-Object -First 1) -as [int])
+            if ($n -gt 0) { Write-Host ("  {0}{1}: {2} file(s)" -f $d, $where, $n); $total += $n }
+        }
     }
+    if (-not $total) { Write-Host "  No games found." }
     $df = (& $adb -s $Tv shell "df -h /data | tail -1" | Select-Object -First 1)
     $free = ("$df" -split '\s+')[3]
     Write-Host "  Free space on the TV: $free"

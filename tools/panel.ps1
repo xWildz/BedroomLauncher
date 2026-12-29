@@ -579,7 +579,8 @@ function Adb([string[]]$a) {
 function TvShell([string]$cmd) { Adb @("-s", $Tv, "shell", $cmd) }
 # Remote buttons, the same way the phone app sends them: a signed UDP message to the TV's virtual remote
 # (port 8766), sent twice in case Wi-Fi drops one. Near-instant, vs ~0.4 s for "adb shell input keyevent".
-# The pairing key is read from the TV over adb when needed and only kept in memory (never saved).
+# The panel's key is read from the TV over adb when needed and only kept in memory (never saved). It can only
+# press remote buttons (Bedroom Home 2.3.1 or newer); the phone's pairing key stays on the TV.
 $FastKeys = @{
     "KEYCODE_DPAD_UP" = "up"; "KEYCODE_DPAD_DOWN" = "down"; "KEYCODE_DPAD_LEFT" = "left"; "KEYCODE_DPAD_RIGHT" = "right"
     "KEYCODE_DPAD_CENTER" = "ok"; "KEYCODE_ENTER" = "enter"; "KEYCODE_BACK" = "back"; "KEYCODE_HOME" = "home"; "KEYCODE_MENU" = "menu"
@@ -589,6 +590,7 @@ $FastKeys = @{
 }
 $Script:PairKey = $null
 $Script:PairKeyTried = [DateTime]::MinValue
+$Script:SlowHint = $false
 $Script:KeySeq = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() * 1000
 $Script:Udp = $null
 
@@ -596,10 +598,20 @@ function Get-PairKey {
     if ($Script:PairKey) { return $Script:PairKey }
     if (([DateTime]::Now - $Script:PairKeyTried).TotalSeconds -lt 20) { return $null }  # don't retry on every press
     $Script:PairKeyTried = [DateTime]::Now
+    $r = ((& $adb -s $Tv shell "am broadcast -n com.bedroom.launcher/.ScreenControlReceiver --es op panelkey" 2>&1) -join "")
+    if ($r -match 'panelkey ([0-9a-f]{32})') {
+        $Script:PairKey = $Matches[1]
+        Say "Fast remote ready (same instant method as the phone app)."
+        return $Script:PairKey
+    }
+    # Older test (debug) builds of Bedroom Home: read the pairing key itself.
     $xml = ((& $adb -s $Tv shell "run-as com.bedroom.launcher cat shared_prefs/remote.xml" 2>&1) -join "")
     if ($xml -match 'name="key">([a-z2-7]{32})<') {
         $Script:PairKey = $Matches[1]
         Say "Fast remote ready (same instant method as the phone app)."
+    } elseif ($r -match 'Broadcast completed' -and -not $Script:SlowHint) {
+        $Script:SlowHint = $true
+        Say "Remote buttons are using the slower method. Update Bedroom Home on the TV to 2.3.1 for instant ones."
     }
     return $Script:PairKey
 }
@@ -630,7 +642,7 @@ function Key([string]$k) {
     if ($n -and (Send-FastKey $n)) { return }
     & $adb -s $Tv shell "input keyevent $k" 2>&1 | Out-Null   # only if the fast link isn't available (no pairing key yet)
 }
-function OpenApp([string]$pkg) { TvShell "monkey -p $pkg -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 && echo Opened $pkg" }
+function OpenApp([string]$pkg) { TvShell "monkey -p $pkg -c android.intent.category.LEANBACK_LAUNCHER 1 >/dev/null 2>&1 && echo Opened $pkg || echo Could not open $pkg - is it installed on the TV?" }
 function Confirm([string]$q) { [Windows.Forms.MessageBox]::Show($q, "Bedroom TV", "YesNo", "Question") -eq "Yes" }
 
 # Background jobs: the window stays responsive while scripts run.
@@ -1474,7 +1486,9 @@ New-Tile $card $Icon.Home "Bedroom Home" { Key "KEYCODE_HOME" } "normal" 172 | O
 # =====================================================================
 # Games & saves browser (separate window)
 # =====================================================================
-$FbRoot = "/sdcard/Android/data/com.retroarch/files"
+$FbTv = "/sdcard/Android/data/com.retroarch/files"
+$FbRoot = $FbTv   # or RetroArch's folder on a USB drive (the "USB drive" button switches)
+$FbUsbCmd = 'for x in /storage/*; do case $x in */emulated|*/self) ;; *) [ -d $x ] && [ -w $x ] && echo $x;; esac; done | head -n 1'
 $FbOpen = @("roms", "saves", "states", "_replaced")
 
 function Fb-Q([string]$x) { "'" + ($x -replace "'", "'\''") + "'" }
@@ -1490,7 +1504,7 @@ function Fb-Sh([string]$cmd) { ((& $adb -s $Tv shell $cmd 2>&1 | ForEach-Object 
 function Open-FileBrowser {
     $w = New-Object Windows.Forms.Form
     $w.Text = "Games & saves on the TV"
-    $w.Size = New-Object Drawing.Size(900, 640)
+    $w.Size = New-Object Drawing.Size(1010, 640)
     $w.MinimumSize = New-Object Drawing.Size(700, 420)
     $w.StartPosition = "CenterParent"
     $w.BackColor = $Theme.Bg
@@ -1560,7 +1574,7 @@ function Open-FileBrowser {
         }
         $lv.EndUpdate()
         $rel = $state.Path.Substring($FbRoot.Length).Trim('/')
-        $pathLbl.Text = "  RetroArch" + $(if ($rel) { "  /  " + ($rel -replace '/', '  /  ') } else { "" })
+        $pathLbl.Text = "  RetroArch" + $(if ($FbRoot -ne $FbTv) { " (USB drive)" } else { "" }) + $(if ($rel) { "  /  " + ($rel -replace '/', '  /  ') } else { "" })
         $inside = $state.Path -ne $FbRoot
         $status.Text = "$($state.Items.Count) items.  Double-click a folder to open it; select files (Ctrl/Shift for several), then use the buttons." +
             $(if (-not $inside) { "  Open ROMs, saves or states to change files." } else { "" })
@@ -1609,6 +1623,15 @@ function Open-FileBrowser {
         if ($state.Path -ne $FbRoot) { & $load ($state.Path.Substring(0, $state.Path.LastIndexOf('/'))) }
     } "normal" 70
     Fb-Btn $Icon.Refresh "Refresh" { & $load $state.Path } "normal" 92
+    Fb-Btn $Icon.Save "TV / USB" {
+        if ($FbRoot -ne $FbTv) { $Script:FbRoot = $FbTv; & $load $FbRoot; return }
+        $u = (Fb-Sh $FbUsbCmd).Trim()
+        if (-not $u.StartsWith("/storage/")) { [Windows.Forms.MessageBox]::Show("No USB drive found on the TV.", "Bedroom TV") | Out-Null; return }
+        $r = "$u/Android/data/com.retroarch/files"
+        if ((Fb-Sh ("[ -d " + (Fb-Q $r) + " ] && echo @@yes")) -notmatch "@@yes") { [Windows.Forms.MessageBox]::Show("There are no games on the USB drive yet. 'Send games' puts new ones there.", "Bedroom TV") | Out-Null; return }
+        $Script:FbRoot = $r
+        & $load $FbRoot
+    } "normal" 100
     Fb-Btn $Icon.Upload "Send here" {
         if ($state.Path -eq $FbRoot) { [Windows.Forms.MessageBox]::Show("Open ROMs, saves or states first.", "Bedroom TV") | Out-Null; return }
         $files = Pick-Files "Send files to this TV folder" "All files|*.*" (Join-Path $env:USERPROFILE "Downloads")
@@ -1700,6 +1723,7 @@ function Open-FileBrowser {
         }
     })
 
+    $Script:FbRoot = $FbTv
     $w.Add_Shown({ & $load $FbRoot })
     [void]$w.ShowDialog($form)
 }
@@ -1713,9 +1737,9 @@ New-Tile $card $Icon.Games "Open RetroArch" { OpenApp "com.retroarch" } "accent"
 New-Tile $card $Icon.Close "Close RetroArch" { if (Confirm "Close RetroArch? Anything not saved in the game is lost.") { TvShell "am force-stop com.retroarch && echo Closed RetroArch" } } "normal" 172 | Out-Null
 New-Tile $card $Icon.Folder "Browse games & saves" { Open-FileBrowser } "accent" 352 | Out-Null
 
-$card = New-Card $pg $Icon.Upload "Games (ROMs)" 400 "Files are sorted into system folders automatically (.gba goes to GBA, .sfc to SNES...)."
+$card = New-Card $pg $Icon.Upload "Games (ROMs)" 400 "Files are sorted into system folders automatically (.gba goes to GBA, .sfc to SNES...). For a disc game, pick the .cue: its .bin files come along."
 New-Tile $card $Icon.Upload "Send games..." {
-    $files = Pick-Files "Pick games to send to the TV (RetroArch)" "Games|*.nes;*.sfc;*.smc;*.gb;*.gbc;*.gba;*.nds;*.n64;*.z64;*.v64;*.md;*.gen;*.smd;*.sms;*.gg;*.cue;*.chd;*.pbp;*.zip;*.ips;*.bps;*.ups|All files|*.*" (Join-Path $env:USERPROFILE "Downloads")
+    $files = Pick-Files "Pick games to send to the TV (RetroArch)" "Games|*.nes;*.fds;*.unf;*.sfc;*.smc;*.fig;*.swc;*.gb;*.gbc;*.gba;*.nds;*.n64;*.z64;*.v64;*.md;*.gen;*.smd;*.32x;*.sms;*.gg;*.cue;*.bin;*.chd;*.pbp;*.m3u;*.a26;*.a78;*.lnx;*.zip;*.ips;*.bps;*.ups|All files|*.*" (Join-Path $env:USERPROFILE "Downloads")
     if ($files) { RunScript "roms.ps1" (@("-Push") + $files) }
 } "accent" 172 | Out-Null
 New-Tile $card $Icon.List "Games on TV" { RunScript "roms.ps1" @("-List") } "normal" 172 | Out-Null

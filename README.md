@@ -11,9 +11,9 @@ features use this TV's MStar chip service and may not work elsewhere.
 
 | Folder | What | Version |
 |---|---|---|
-| `app/` | **Bedroom Home**: the TV's home screen (Kotlin, Compose for TV), Android 7.0+ | **2.2.1** |
+| `app/` | **Bedroom Home**: the TV's home screen (Kotlin, Compose for TV), Android 7.0+ | **2.3.1** |
 | `phone/` | **TV Remote**: Android phone app (remote, gamepad, live view, games, bedroom settings, Share to TV), Android 8.0+ | **3.8.2 "Fireside Ferret"** |
-| `tools/` | **TV Control Panel** and PC scripts (Windows, PowerShell) | panel **v4.2.1** |
+| `tools/` | **TV Control Panel** and PC scripts (Windows, PowerShell) | panel **v4.2.2** |
 
 What changed in each version: [`CHANGELOG.md`](CHANGELOG.md).
 Device notes (what was changed on the TV and how to undo it): `DEVICES.md`.
@@ -77,8 +77,8 @@ Or open this folder in Android Studio:
   and **8766** (UDP, signed key presses and gamepad state). The phone and the PC panel use these.
 - Things an app normally can't do (key presses, screenshots, backlight) go through the TV's own adb
   connection on `127.0.0.1:5555` (`TvShell` / `KeyInjector` in the TV app). Nothing is rooted.
-- The pairing key only lives on the TV and in the phone's encrypted storage; the PC panel reads it over adb
-  and keeps it in memory only.
+- The pairing key only lives on the TV and in the phone's encrypted storage. The PC panel reads a separate key
+  over adb that can only press remote buttons, and keeps it in memory only.
 
 ### TV app (`app/src/main/java/com/bedroom/launcher`)
 

@@ -33,6 +33,13 @@ object RemoteKey {
         ctx.getSharedPreferences("remote", Context.MODE_PRIVATE).edit().putString("key", k).commit()
         return k
     }
+
+    /**
+     * The PC panel's own key: made from the pairing key, but only good for pressing remote buttons
+     * (GamepadBridge.handleKey). The TV's adb shell can ask for it (ScreenControlReceiver "panelkey"), and that
+     * shell can press buttons anyway, so the pairing key itself never has to leave the TV.
+     */
+    fun panel(ctx: Context): String = Auth.hex(Auth.hmac(get(ctx), "panel".toByteArray())).take(32)
 }
 
 /**

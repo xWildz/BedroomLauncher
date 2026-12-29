@@ -8,9 +8,9 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 
 | Current versions | |
 |---|---|
-| Bedroom Home (TV) | **2.3.0** (versionCode 45) |
+| Bedroom Home (TV) | **2.3.1** (versionCode 46) |
 | TV Remote (phone) | **3.8.2 "Fireside Ferret"** (versionCode 30) |
-| PC control panel | **v4.2.1** |
+| PC control panel | **v4.2.2** |
 
 > Older entries were reconstructed from the project notes and the APKs built along the way, so very early
 > releases are summarised rather than listed one by one.
@@ -18,6 +18,12 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## Bedroom Home (TV app)
+
+### 2.3.1 — 2026-12-28
+- The PC panel's instant remote buttons work with release builds again: the TV gives the panel its own key, which
+  can only press remote buttons. The pairing key stays on the TV.
+- PS1 `.bin` files sent from the phone go to the PS1 folder, next to their `.cue` (they went to Other). Genesis
+  `.bin` games go to Genesis.
 
 ### 2.3.0 — 2026-12-25
 - **Fireplace, remade from scratch.** The flames are now a real 3D gas simulation burning around the logs (still
@@ -291,6 +297,16 @@ Versions 1.3, 1.8, 2.1, 2.2 and 2.4 were fix releases with no visible changes.
 ---
 
 ## PC tools
+
+### Control panel v4.2.2 — 2026-12-28
+- **Fixed: Send games, Games on TV and Undo > RetroArch settings did nothing.** A mistake in the USB drive check
+  added in v4.1 stopped `roms.ps1` from loading at all.
+- **Disc games:** pick the `.cue` and its `.bin` files are sent with it, into the same folder. A zipped disc is
+  unpacked first, and a missing `.bin` is reported.
+- **USB drive:** Games on TV lists the games on it, and Browse games & saves has a TV / USB button.
+- **Send saves** with several files picked only sent the first one.
+- Instant remote buttons again (needs Bedroom Home 2.3.1; until then the panel uses the slower method).
+- Open RetroArch says so when the app can't be opened.
 
 ### Control panel v4.2.1 — 2026-11-22
 - Previous, Next, Play and Pause buttons use the fast link instead of adb's slow `input` command.

@@ -11,6 +11,7 @@
 #   powershell -ExecutionPolicy Bypass -File tools\saves.ps1 -Backup
 #   powershell -ExecutionPolicy Bypass -File tools\saves.ps1 -Push "C:\Users\you\Desktop\My Game.srm"
 
+[CmdletBinding(PositionalBinding = $false)]   # so extra files after -Push land in -More, never in -To or -Restore
 param(
     [switch]$List,
     [switch]$Backup,

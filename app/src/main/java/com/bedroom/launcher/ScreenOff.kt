@@ -383,11 +383,13 @@ class ScreenControlReceiver : BroadcastReceiver() {
                     "alarmtest" -> { Alarm.fire(app); "ok alarm" }
                     "bright" -> Brightness.json(app, intent.getIntExtra("level", -1).takeIf { it >= 0 })
                     "health" -> Health.jsonString(app)
+                    // The PC panel's buttons-only key (this receiver only answers the adb shell).
+                    "panelkey" -> "panelkey " + RemoteKey.panel(app)
                     // Read-only: the TV's picture-mode controls and current mode.
                     "picinfo" -> ScreenOff.request(app, "picmethods") + " || mode=" + ScreenOff.request(app, "pmode")
                     else -> ScreenOff.request(app, "get")
                 }
-                Log.i(TAG, "Screen $op: $r")
+                Log.i(TAG, if (op == "panelkey") "Screen $op" else "Screen $op: $r") // never log the key
                 pending.resultData = r
             } finally {
                 pending.finish()

@@ -48,5 +48,5 @@ if ($Link -or $Enable) {
     $xml = Sh "run-as $pkg cat shared_prefs/remote.xml"
     $key = [regex]::Match($xml, 'name="key">([a-z0-9]+)<').Groups[1].Value
     $ip = $Tv.Split(':')[0]
-    if ($key) { Write-Host "`nPhone pairing link (open on the phone): http://${ip}:8765/#k=$key`n" } else { Write-Host "Open Bedroom Home once, then run -Link again." }
+    if ($key) { Write-Host "`nPhone pairing link (open on the phone): http://${ip}:8765/#k=$key`n" } else { Write-Host "The link can't be read from the PC (release versions of Bedroom Home keep it private). Scan the QR code on the TV's Phone screen instead." }
 }

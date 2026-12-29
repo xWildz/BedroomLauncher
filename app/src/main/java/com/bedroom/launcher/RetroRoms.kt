@@ -49,7 +49,25 @@ object RetroRoms {
             }
             return "Other"
         }
+        if (ext == "bin") return binFolder(file)
         return folderForExt(ext) ?: "Other"
+    }
+
+    /**
+     * A .bin is a disc track (goes next to its .cue) or a Genesis cartridge. Disc tracks are always a whole
+     * number of 2352-byte CD sectors, which cartridge sizes never are; Genesis games say SEGA at byte 256.
+     */
+    private fun binFolder(file: File): String {
+        if (file.length() > 0 && file.length() % 2352 == 0L) return "PS1"
+        val sega = runCatching {
+            java.io.RandomAccessFile(file, "r").use { f ->
+                val b = ByteArray(4)
+                f.seek(256)
+                f.readFully(b)
+                String(b, Charsets.US_ASCII) == "SEGA"
+            }
+        }.getOrDefault(false)
+        return if (sega) "Genesis" else "Other"
     }
 
     private fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"

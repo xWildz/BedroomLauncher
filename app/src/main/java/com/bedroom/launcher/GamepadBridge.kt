@@ -85,8 +85,11 @@ object GamepadBridge {
     private fun handleKey(ctx: Context, p: List<String>, from: java.net.InetAddress) {
         if (p.size != 4) return
         val seq = p[1].toLongOrNull() ?: return
-        val expected = Auth.hex(Auth.hmac(RemoteKey.get(ctx), "BRK1 ${p[1]} ${p[2]}".toByteArray(Charsets.US_ASCII))).take(32)
-        if (!Auth.same(expected, p[3].lowercase())) return
+        // Signed with the phone's pairing key or the PC panel's buttons-only key.
+        val body = "BRK1 ${p[1]} ${p[2]}".toByteArray(Charsets.US_ASCII)
+        val mac = p[3].lowercase()
+        val ok = listOf(RemoteKey.get(ctx), RemoteKey.panel(ctx)).any { Auth.same(Auth.hex(Auth.hmac(it, body)).take(32), mac) }
+        if (!ok) return
         synchronized(lastKeySeq) {
             if (seq <= (lastKeySeq[from] ?: 0L)) return
             if (lastKeySeq.size > 16) lastKeySeq.clear()

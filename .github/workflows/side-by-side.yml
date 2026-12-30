@@ -1,0 +1,45 @@
+# Test copy of the phone app that installs NEXT TO the normal one (own app id, throwaway signing key), for when the
+# PC's signing key isn't available. Only runs on this branch and is never published as a release.
+name: Side-by-side phone APK
+
+on:
+  push:
+    branches: [side-by-side-apk]
+
+permissions:
+  contents: read
+
+jobs:
+  phone:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+      - name: Give the copy its own id and name
+        run: |
+          sed -i 's/applicationId = "com.bedroom.remote"/applicationId = "com.bedroom.remote.copy"/' phone/build.gradle.kts
+          sed -i 's#<string name="app_name">TV Remote</string>#<string name="app_name">TV Remote 3.8.3</string>#' phone/src/main/res/values/strings.xml
+          sed -i 's/android:label="Bedroom TV"/android:label="Bedroom TV 3.8.3"/' phone/src/main/AndroidManifest.xml
+          git diff --stat
+          grep -q 'com.bedroom.remote.copy' phone/build.gradle.kts
+      - name: Build
+        run: gradle :phone:assembleRelease --console=plain --warning-mode=none
+      - name: Check it
+        run: |
+          mkdir -p out && cp phone/build/outputs/apk/release/phone-release.apk out/TV-Remote-3.8.3-copy.apk
+          BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
+          $BT/aapt2 dump badging out/TV-Remote-3.8.3-copy.apk | grep -E "^package|application-label:|minSdk|sdkVersion"
+          $BT/apksigner verify --print-certs out/TV-Remote-3.8.3-copy.apk | head -3
+          sha256sum out/*.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: phone-copy
+          path: out/*.apk
+          retention-days: 14

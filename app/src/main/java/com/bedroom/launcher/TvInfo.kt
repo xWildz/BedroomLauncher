@@ -387,7 +387,7 @@ object TvInfo {
         runCatching {
             NetworkInterface.getNetworkInterfaces().toList().filter { it.isUp && !it.isLoopback }.forEach { ni ->
                 val ips = ni.inetAddresses.toList().filterIsInstance<Inet4Address>().joinToString(", ") { it.hostAddress ?: "" }
-                if (ips.isNotBlank()) rows += "Interface ${ni.name}" to ips + if (ni.inetAddresses.toList().any { Auth.isTailscale(it) }) " (Tailscale)" else ""
+                if (ips.isNotBlank()) rows += "Interface ${ni.name}" to ips
             }
         }
         sh["wifi"]?.substringAfter("mWifiInfo")?.split(", ")?.map { it.trim() }?.forEach { part ->
@@ -437,7 +437,7 @@ object TvInfo {
             "Google Play services" to "com.google.android.gms", "Play Store" to "com.android.vending",
             "WebView" to "com.google.android.webview", "YouTube" to "com.google.android.youtube.tv",
             "YouTube Music" to "com.google.android.youtube.tvmusic", "Hulu" to "com.hulu.livingroomplus",
-            "RetroArch" to "com.retroarch", "Tailscale" to "com.tailscale.ipn",
+            "RetroArch" to "com.retroarch",
         ).forEach { (n, p) -> ver(p)?.let { rows += n to it } }
         lines(sh["uptime"]).forEach { rows += "uptime" to it.second }
         return Section("Software", rows)

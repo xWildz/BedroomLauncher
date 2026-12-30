@@ -113,6 +113,28 @@ object Signer {
      */
     @Volatile var clockOffsetMs = 0L
 
+    private const val MAX_AHEAD_MS = 30L * 86_400_000
+    private const val MAX_BEHIND_MS = 60L * 365 * 86_400_000
+
+    /**
+     * The offset to use after the TV refused a request stamped with [usedMs], saying it was [skewMin] minutes
+     * off (request minus TV). Null when the remote shouldn't follow the TV's clock.
+     *
+     * The limit is on how far the TV is from this phone, not on the size of the change, so it also works when
+     * the TV's clock gets fixed. A TV that lost power can wake up years behind: following it is safe, because a
+     * request stamped in the past is no use once the clock is right. A TV far ahead isn't followed: that would
+     * mean signing requests that become valid later.
+     */
+    fun offsetAfter(usedMs: Long, skewMin: Long): Long? {
+        if (skewMin == 0L || skewMin !in -100_000_000L..100_000_000L) return null
+        val next = usedMs - skewMin * 60_000
+        return when {
+            next !in -MAX_BEHIND_MS..MAX_AHEAD_MS -> null
+            Math.abs(next) < 120_000 -> 0L // the clocks agree again (the TV rounds to whole minutes)
+            else -> next
+        }
+    }
+
     /** Opens a signed connection to http://<host>:8765/api/<action>?params. */
     fun open(host: String, key: String, action: String, params: List<Pair<String, String>>, method: String = "GET"): HttpURLConnection {
         val query = params.joinToString("&") { (a, b) -> a + "=" + URLEncoder.encode(b, "UTF-8") }

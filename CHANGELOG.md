@@ -9,7 +9,7 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 | Current versions | |
 |---|---|
 | Bedroom Home (TV) | **2.3.1** (versionCode 46) |
-| TV Remote (phone) | **3.8.2 "Fireside Ferret"** (versionCode 30) |
+| TV Remote (phone) | **3.8.3 "Fireside Ferret"** (versionCode 31) |
 | PC control panel | **v4.2.2** |
 
 > Older entries were reconstructed from the project notes and the APKs built along the way, so very early
@@ -183,6 +183,12 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## TV Remote (phone app)
+
+### 3.8.3 "Fireside Ferret" — 2026-12-29
+- The remote keeps working however far behind the TV's clock is. After a power cut the TV can wake up years in the
+  past, which was beyond the old 30-day limit. A TV more than 30 days ahead is still refused, for safety.
+- It also carries on by itself when the TV's clock gets fixed, and no longer over-corrects when several requests
+  are refused at once.
 
 ### 3.8.2 "Fireside Ferret" — 2026-12-14
 - Works even when the TV's clock is wrong: when the TV says its clock is off, the remote uses the TV's time for

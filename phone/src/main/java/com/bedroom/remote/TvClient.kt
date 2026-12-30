@@ -244,14 +244,15 @@ class TvClient(ctx: Context) {
 
     private sealed class Reply {
         class Ok(val j: JSONObject) : Reply()
-        /** [reason]: "clock" (clocks too far apart, by [skewMin]), "update" (old app), else the key. */
-        class Forbidden(val reason: String, val skewMin: Long) : Reply()
+        /** [reason]: "clock" (the request, stamped with [usedMs] added, was [skewMin] off), "update" (old app), else the key. */
+        class Forbidden(val reason: String, val skewMin: Long, val usedMs: Long) : Reply()
         object Busy : Reply()
         object Failed : Reply()
     }
 
     /** One signed request to [h]. */
     private fun once(h: String, action: String, params: Array<out Pair<String, String>>, connectMs: Int): Reply = try {
+        val used = Signer.clockOffsetMs
         val conn = Signer.open(h, key, action, params.toList())
         conn.connectTimeout = connectMs
         conn.readTimeout = when (action) { "speedtest" -> 90000; "tvinfo" -> 40000; in SLOW -> 30000; else -> 8000 }
@@ -265,7 +266,7 @@ class TvClient(ctx: Context) {
                     } catch (e: Exception) {
                         JSONObject()
                     }
-                    Reply.Forbidden(j.optString("error"), j.optLong("skewMin"))
+                    Reply.Forbidden(j.optString("error"), j.optLong("skewMin"), used)
                 }
                 429 -> Reply.Busy
                 else -> Reply.Ok(JSONObject(body(conn)))
@@ -303,16 +304,17 @@ class TvClient(ctx: Context) {
                     is Reply.Ok -> return@withContext ok(r)
                     is Reply.Forbidden -> {
                         // The TV's clock is wrong: stamp requests with the TV's time instead and try again.
-                        // (Only within 30 days, and only once per call.) The signature and the one-time
-                        // nonce still protect every request.
-                        if (r.reason == "clock" && attempt == 1 && Math.abs(r.skewMin) in 1..43_200) {
-                            Signer.clockOffsetMs -= r.skewMin * 60_000
+                        // (Only once per call; Signer.offsetAfter has the limits.) The signature and the
+                        // one-time nonce still protect every request.
+                        val next = if (r.reason == "clock" && attempt == 1) Signer.offsetAfter(r.usedMs, r.skewMin) else null
+                        if (next != null) {
+                            Signer.clockOffsetMs = next
                             tvClockOffMin = Signer.clockOffsetMs / 60_000
                             continue
                         }
                         when (r.reason) {
                             // Not the key: don't stop retrying, it connects as soon as the clock is fixed.
-                            "clock" -> problem = clockProblem(r.skewMin)
+                            "clock" -> problem = clockProblem(r.skewMin - r.usedMs / 60_000)
                             "update" -> {
                                 badKey = true
                                 problem = Problem(
@@ -365,6 +367,7 @@ class TvClient(ctx: Context) {
     private fun clockProblem(skewMin: Long): Problem {
         val m = Math.abs(skewMin)
         val amount = when {
+            m >= 2 * 525_600 -> "${m / 525_600} years"
             m >= 2 * 1440 -> "${m / 1440} days"
             m >= 120 -> "${m / 60} hours"
             else -> "$m minutes"

@@ -189,6 +189,7 @@ fun RemoteApp(tv: TvClient) {
 private fun clockAmount(min: Long): String {
     val m = Math.abs(min)
     return when {
+        m >= 2 * 525_600 -> "${m / 525_600} years"
         m >= 2 * 1440 -> "${m / 1440} days"
         m >= 120 -> "${m / 60} hours"
         else -> "$m minutes"

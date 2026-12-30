@@ -8,8 +8,8 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 
 | Current versions | |
 |---|---|
-| Bedroom Home (TV) | **2.3.1** (versionCode 46) |
-| TV Remote (phone) | **3.8.3 "Fireside Ferret"** (versionCode 31) |
+| Bedroom Home (TV) | **2.3.2** (versionCode 47) |
+| TV Remote (phone) | **3.8.4 "Fireside Ferret"** (versionCode 32) |
 | PC control panel | **v4.2.2** |
 
 > Older entries were reconstructed from the project notes and the APKs built along the way, so very early
@@ -18,6 +18,9 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## Bedroom Home (TV app)
+
+### 2.3.2 — 2026-12-29
+- Tailscale support removed: the phone remote server only accepts devices on the home network again.
 
 ### 2.3.1 — 2026-12-28
 - The PC panel's instant remote buttons work with release builds again: the TV gives the panel its own key, which
@@ -183,6 +186,10 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## TV Remote (phone app)
+
+### 3.8.4 "Fireside Ferret" — 2026-12-29
+- Tailscale removed. The remote only uses the TV's address on your home Wi-Fi, forgets any Tailscale address it had
+  saved, and finds out sooner when the TV isn't there.
 
 ### 3.8.3 "Fireside Ferret" — 2026-12-29
 - The remote keeps working however far behind the TV's clock is. After a power cut the TV can wake up years in the

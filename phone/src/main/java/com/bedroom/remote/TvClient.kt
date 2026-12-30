@@ -119,23 +119,20 @@ class TvClient(ctx: Context) {
             val p = ctx.getSharedPreferences("tv", Context.MODE_PRIVATE)
             val key = SecureKey.load(ctx)
             if (key.isBlank()) return null
-            // Home address first, then the Tailscale ("away") address.
-            val hosts = listOf(p.getString("host", "").orEmpty(), p.getString("away", "").orEmpty()).filter { it.isNotBlank() }
-            for (host in hosts) {
+            val host = p.getString("host", "").orEmpty()
+            if (host.isBlank()) return null
+            return try {
+                val conn = Signer.open(host, key, action, params.toList())
+                conn.connectTimeout = 3000
+                conn.readTimeout = 4000
                 try {
-                    val conn = Signer.open(host, key, action, params.toList())
-                    conn.connectTimeout = 3000
-                    conn.readTimeout = 4000
-                    try {
-                        if (conn.responseCode == 200) return JSONObject(String(Signer.readVerified(key, conn), Charsets.UTF_8))
-                        if (conn.responseCode == 403) return null
-                    } finally {
-                        conn.disconnect()
-                    }
-                } catch (e: Exception) {
+                    if (conn.responseCode == 200) JSONObject(String(Signer.readVerified(key, conn), Charsets.UTF_8)) else null
+                } finally {
+                    conn.disconnect()
                 }
+            } catch (e: Exception) {
+                null
             }
-            return null
         }
 
         fun isPaired(ctx: Context): Boolean =
@@ -152,17 +149,13 @@ class TvClient(ctx: Context) {
     private val appCtx = ctx.applicationContext
     private val prefs = ctx.getSharedPreferences("tv", Context.MODE_PRIVATE)
 
-    /** The TV's address at home (from pairing). */
-    var homeHost by mutableStateOf(prefs.getString("host", "") ?: "")
+    init {
+        prefs.edit().remove("away").apply() // address saved by versions up to 3.8.3, not used any more
+    }
+
+    /** The TV's address on the home network (from pairing). */
+    var host by mutableStateOf(prefs.getString("host", "") ?: "")
         private set
-    /** The TV's address on your private Tailscale network (learned from the TV); used away from home. */
-    var awayHost by mutableStateOf(prefs.getString("away", "") ?: "")
-        private set
-    /** The address in use right now: home, or the Tailscale one when home doesn't answer. */
-    var host by mutableStateOf(homeHost)
-        private set
-    /** True while connected through Tailscale (away from home). */
-    val away: Boolean get() = awayHost.isNotBlank() && host == awayHost
     var key by mutableStateOf(SecureKey.load(ctx))
         private set
     /** Set if a reply failed its signature check (something on the network pretending to be the TV). */
@@ -214,10 +207,7 @@ class TvClient(ctx: Context) {
         val k = newKey.trim().lowercase()
         if (!Signer.validHost(h) || !Signer.validKey(k)) return false
         SecureKey.save(appCtx, k)
-        // A different TV: forget the old TV's Tailscale address.
-        if (h != homeHost) { prefs.edit().remove("away").apply(); awayHost = "" }
         prefs.edit().putString("host", h).apply()
-        homeHost = h
         host = h
         key = k
         online = null
@@ -276,13 +266,6 @@ class TvClient(ctx: Context) {
         }
     } catch (e: Exception) {
         Reply.Failed
-    }
-
-    /** The address to try when the current one doesn't answer (home <-> Tailscale), if there is one. */
-    private fun otherHost(): String? = when {
-        awayHost.isBlank() -> null
-        host == awayHost -> homeHost.takeIf { it.isNotBlank() }
-        else -> awayHost
     }
 
     private suspend fun call(action: String, vararg params: Pair<String, String>): JSONObject? =
@@ -347,14 +330,6 @@ class TvClient(ctx: Context) {
                     Reply.Failed -> if (attempt == 1) kotlinx.coroutines.delay(400)
                 }
             }
-            // Not answering at this address: away from home (or back home), try the other one.
-            otherHost()?.let { other ->
-                val r = once(other, action, params, 4000)
-                if (r is Reply.Ok) {
-                    host = other
-                    return@withContext ok(r)
-                }
-            }
             failures++
             if (failures >= 2) {
                 online = false
@@ -401,11 +376,6 @@ class TvClient(ctx: Context) {
 
     suspend fun refreshStatus() {
         val j = call("status") ?: return
-        // Remember the TV's Tailscale address (sent by the TV while its Tailscale app is connected).
-        j.optString("awayHost").takeIf { Signer.validAwayHost(it) && it != awayHost }?.let {
-            awayHost = it
-            prefs.edit().putString("away", it).apply()
-        }
         status = TvStatus(
             sleepMinutesLeft = if (j.isNull("sleepMinutesLeft")) null else j.optInt("sleepMinutesLeft"),
             lastChoice = j.optInt("lastChoice"),
@@ -466,10 +436,7 @@ class TvClient(ctx: Context) {
             open(8765) -> "Bedroom Home on the TV is running but not replying. Restart the TV (or unplug it for " +
                 "30 seconds), wait a minute, then tap Reconnect."
             open(5555) -> "The TV is on the network but Bedroom Home is still starting (it may have just restarted). Give it a minute."
-            awayHost.isNotBlank() -> "Can't reach the TV at home or through Tailscale. Away from home? Check Tailscale is " +
-                "connected on your phone. Otherwise the TV may be restarting (wait a minute), turned fully off with its own " +
-                "remote, or off Wi-Fi (Bedroom Home reconnects Wi-Fi by itself within about 3 minutes)."
-            else -> "The TV isn't on the network. It may be restarting (wait a minute), turned fully off with its own remote, " +
+            else -> "Can't find the TV on this Wi-Fi. Check the phone is on your home Wi-Fi. The TV may be restarting (wait a minute), turned fully off with its own remote, " +
                 "or off Wi-Fi (Bedroom Home reconnects Wi-Fi by itself within about 3 minutes)."
         }
     }

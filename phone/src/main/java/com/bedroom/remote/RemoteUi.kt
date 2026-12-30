@@ -203,7 +203,6 @@ private fun ConnectionNote(tv: TvClient) {
     val text = when {
         tv.online == false -> tv.problem?.detail ?: tv.offlineHint
         tv.online == true && up in 0..15 -> "The TV restarted $up min ago. The Bedroom tab shows why (TV health)."
-        tv.online == true && tv.away -> "Away from home: connected through Tailscale. Live view uses more data on mobile."
         tv.online == true && Math.abs(tv.tvClockOffMin) >= 5 -> "The TV's clock is about ${clockAmount(tv.tvClockOffMin)} " +
             (if (tv.tvClockOffMin < 0) "behind" else "ahead") + ". The remote works around it, but the TV's alarm and bedtime " +
             "use its clock: restart the TV to fix it (or tools\\tv-clock-restart.cmd on the PC)."
@@ -607,7 +606,7 @@ private fun SleepSection(tv: TvClient) {
 @Composable
 private fun SettingsDialog(tv: TvClient, onDismiss: () -> Unit) {
     val ctx = androidx.compose.ui.platform.LocalContext.current
-    var host by remember { mutableStateOf(tv.homeHost) }
+    var host by remember { mutableStateOf(tv.host) }
     var key by remember { mutableStateOf("") } // never shown back on screen
     var error by remember { mutableStateOf<String?>(null) }
     var notif by remember { mutableStateOf(TvNotification.enabled(ctx)) }
@@ -621,11 +620,6 @@ private fun SettingsDialog(tv: TvClient, onDismiss: () -> Unit) {
                     color = Sub, fontSize = 14.sp,
                 )
                 OutlinedTextField(value = host, onValueChange = { host = it }, label = { Text("TV address (e.g. 192.168.1.50)") }, singleLine = true)
-                Text(
-                    if (tv.awayHost.isNotBlank()) "Away from home: ${tv.awayHost} through Tailscale (found automatically)."
-                    else "Away from home: install Tailscale on the TV and this phone; the TV's address is picked up automatically.",
-                    color = Sub, fontSize = 12.sp, modifier = Modifier.padding(top = 6.dp),
-                )
                 OutlinedTextField(
                     value = key, onValueChange = { key = it; error = null }, singleLine = true,
                     label = { Text(if (tv.key.isNotBlank()) "New key (leave empty to keep the saved one)" else "Key (the k=… part of the link)") },

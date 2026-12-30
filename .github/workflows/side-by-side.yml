@@ -25,18 +25,27 @@ jobs:
       - name: Give the copy its own id and name
         run: |
           sed -i 's/applicationId = "com.bedroom.remote"/applicationId = "com.bedroom.remote.copy"/' phone/build.gradle.kts
-          sed -i 's#<string name="app_name">TV Remote</string>#<string name="app_name">TV Remote 3.8.3</string>#' phone/src/main/res/values/strings.xml
-          sed -i 's/android:label="Bedroom TV"/android:label="Bedroom TV 3.8.3"/' phone/src/main/AndroidManifest.xml
+          sed -i 's#<string name="app_name">TV Remote</string>#<string name="app_name">TV Remote 3.8.4</string>#' phone/src/main/res/values/strings.xml
+          sed -i 's/android:label="Bedroom TV"/android:label="Bedroom TV 3.8.4"/' phone/src/main/AndroidManifest.xml
           git diff --stat
           grep -q 'com.bedroom.remote.copy' phone/build.gradle.kts
+      # Same throwaway key every time (kept in this branch's build cache), so a newer copy installs over an older one.
+      - uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: side-by-side-key-1
+      - name: Make the key the first time
+        run: |
+          mkdir -p ~/.android
+          [ -f ~/.android/debug.keystore ] || keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Android Debug,O=Android,C=US"
       - name: Build
         run: gradle :phone:assembleRelease --console=plain --warning-mode=none
       - name: Check it
         run: |
-          mkdir -p out && cp phone/build/outputs/apk/release/phone-release.apk out/TV-Remote-3.8.3-copy.apk
+          mkdir -p out && cp phone/build/outputs/apk/release/phone-release.apk out/TV-Remote-3.8.4-copy.apk
           BT=$(ls -d $ANDROID_HOME/build-tools/* | sort -V | tail -1)
-          $BT/aapt2 dump badging out/TV-Remote-3.8.3-copy.apk | grep -E "^package|application-label:|minSdk|sdkVersion"
-          $BT/apksigner verify --print-certs out/TV-Remote-3.8.3-copy.apk | head -3
+          $BT/aapt2 dump badging out/TV-Remote-3.8.4-copy.apk | grep -E "^package|application-label:|minSdk|sdkVersion"
+          $BT/apksigner verify --print-certs out/TV-Remote-3.8.4-copy.apk | head -3
           sha256sum out/*.apk
       - uses: actions/upload-artifact@v4
         with:
@@ -45,9 +54,9 @@ jobs:
           retention-days: 14
       - name: Put it in this branch
         run: |
-          cp out/TV-Remote-3.8.3-copy.apk /tmp/ && git checkout -q -- . && mkdir -p apk && cp /tmp/TV-Remote-3.8.3-copy.apk apk/
+          cp out/TV-Remote-3.8.4-copy.apk /tmp/ && git checkout -q -- . && mkdir -p apk && rm -f apk/*.apk && cp /tmp/TV-Remote-3.8.4-copy.apk apk/
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f apk/TV-Remote-3.8.3-copy.apk
-          git commit -q -m "TV Remote 3.8.3, side-by-side copy"
+          git add -A -f apk
+          git commit -q -m "TV Remote 3.8.4, side-by-side copy"
           git push origin HEAD:side-by-side-apk

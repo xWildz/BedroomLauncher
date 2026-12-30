@@ -7,7 +7,7 @@ on:
     branches: [side-by-side-apk]
 
 permissions:
-  contents: read
+  contents: write # puts the APK in this branch
 
 jobs:
   phone:
@@ -43,3 +43,11 @@ jobs:
           name: phone-copy
           path: out/*.apk
           retention-days: 14
+      - name: Put it in this branch
+        run: |
+          cp out/TV-Remote-3.8.3-copy.apk /tmp/ && git checkout -q -- . && mkdir -p apk && cp /tmp/TV-Remote-3.8.3-copy.apk apk/
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f apk/TV-Remote-3.8.3-copy.apk
+          git commit -q -m "TV Remote 3.8.3, side-by-side copy"
+          git push origin HEAD:side-by-side-apk

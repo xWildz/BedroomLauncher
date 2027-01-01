@@ -21,8 +21,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
@@ -62,8 +60,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 
@@ -298,12 +294,12 @@ private fun NowPlayingCard(tv: TvClient, onOpen: () -> Unit) {
 @Composable
 private fun NowPlayingScreen(tv: TvClient, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    FullScreenPanel(onClose) {
         val m = tv.nowPlaying
         Box(Modifier.fillMaxSize().background(ABg)) {
             if (m == null) {
                 Text("Nothing playing", color = ASub, modifier = Modifier.align(Alignment.Center))
-                Text("✕", color = AText, fontSize = 22.sp, modifier = Modifier.statusBarsPadding().padding(20.dp).clickable { onClose() })
+                Text("✕", color = AText, fontSize = 22.sp, modifier = Modifier.panelPadding().padding(20.dp).clickable { onClose() })
                 return@Box
             }
             // Blurred artwork behind everything (blur needs Android 12+; older phones get a dimmed copy).
@@ -316,7 +312,7 @@ private fun NowPlayingScreen(tv: TvClient, onClose: () -> Unit) {
 
             val now = rememberNow(m.playing)
             Column(
-                Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(horizontal = 26.dp),
+                Modifier.fillMaxSize().panelPadding().padding(horizontal = 26.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Row(Modifier.fillMaxWidth().padding(top = 12.dp), verticalAlignment = Alignment.CenterVertically) {

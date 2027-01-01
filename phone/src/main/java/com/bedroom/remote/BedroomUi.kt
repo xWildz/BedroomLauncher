@@ -579,12 +579,9 @@ private fun IntSlider(value: Int, min: Int, max: Int, onDone: (Int) -> Unit) {
 @Composable
 private fun PhotoOptions(b: BedroomInfo, set: (Array<out Pair<String, String>>) -> Unit, onClose: () -> Unit) {
     fun s(vararg p: Pair<String, String>) = set(p)
-    androidx.compose.ui.window.Dialog(
-        onDismissRequest = onClose,
-        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
-    ) {
+    FullScreenPanel(onClose) {
         Column(
-            Modifier.fillMaxSize().background(BBg).padding(horizontal = 18.dp, vertical = 14.dp)
+            Modifier.fillMaxSize().background(BBg).panelPadding().padding(horizontal = 18.dp, vertical = 14.dp)
                 .verticalScroll(rememberScrollState()),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

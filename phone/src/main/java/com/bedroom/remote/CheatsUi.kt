@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -34,8 +35,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
@@ -86,8 +85,8 @@ fun CheatsDialog(tv: TvClient, onClose: () -> Unit) {
         for (i in 0 until arr.length()) arr.getJSONObject(i).let { cheats += Cheat(it.optString("desc"), it.optString("code"), it.optBoolean("enable")) }
     }
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(CBg).padding(14.dp)) {
+    FullScreenPanel(onClose) {
+        Column(Modifier.fillMaxSize().background(CBg).panelPadding().imePadding().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(game?.label ?: "Cheat codes", color = CText, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f), maxLines = 1)
                 if (game != null) TextButton(onClick = { game = null; note = null }) { Text("Games", color = CAccent) }

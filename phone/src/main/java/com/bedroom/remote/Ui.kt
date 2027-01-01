@@ -1,5 +1,8 @@
 package com.bedroom.remote
 
+import android.os.Build
+import android.view.WindowInsets
+import android.view.WindowManager
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -7,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
@@ -18,15 +22,24 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
 
 /**
  * The app's shared look (dark take on the PC panel's dashboard): cards with a small gradient badge in the
@@ -134,5 +147,43 @@ fun SegmentRow(options: List<String>, selected: Int, modifier: Modifier = Modifi
                 contentAlignment = Alignment.Center,
             ) { Text(label, color = if (on) Color.White else Ui.Sub, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
         }
+    }
+}
+
+/** The space the phone's status bar and navigation buttons take inside a [FullScreenPanel]. */
+private val LocalBars = compositionLocalOf { PaddingValues(0.dp) }
+
+/** Keeps a [FullScreenPanel]'s content clear of the phone's own bars. */
+@Composable
+fun Modifier.panelPadding(): Modifier = padding(LocalBars.current)
+
+/**
+ * A panel that fills the whole screen. On Android 15 and newer a plain Dialog's window starts below the camera cutout while
+ * its content stays as tall as the screen, so the bottom (and the button there) is cut off. There, the window is made to
+ * cover the whole screen, and [panelPadding] keeps the content clear of the bars, whose size comes from the app's own window.
+ */
+@Composable
+fun FullScreenPanel(onDismissRequest: () -> Unit, content: @Composable () -> Unit) {
+    if (Build.VERSION.SDK_INT < 35) {
+        Dialog(onDismissRequest, DialogProperties(usePlatformDefaultWidth = false)) { content() }
+        return
+    }
+    LocalConfiguration.current // measure again when the phone is turned
+    val bars = LocalView.current.rootWindowInsets?.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
+    val space = with(LocalDensity.current) {
+        bars?.let { PaddingValues(it.left.toDp(), it.top.toDp(), it.right.toDp(), it.bottom.toDp()) } ?: PaddingValues(top = 40.dp, bottom = 48.dp)
+    }
+    Dialog(onDismissRequest, DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
+        val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+        SideEffect {
+            window?.let { w ->
+                w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+                w.attributes = w.attributes.apply {
+                    fitInsetsTypes = 0
+                    layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+            }
+        }
+        CompositionLocalProvider(LocalBars provides space) { content() }
     }
 }

@@ -97,6 +97,20 @@ class RetroLink(commandPort: Int = 55355) : GameMemory, AutoCloseable {
         return null
     }
 
+    /** False when RetroArch is open without a game. Then it also says it has "no memory map". Null if it didn't answer. */
+    @Synchronized
+    fun gameOpen(): Boolean? {
+        repeat(3) {
+            send("GET_STATUS")
+            val until = System.nanoTime() + 400_000_000L
+            while (System.nanoTime() < until) {
+                val r = receive(((until - System.nanoTime()) / 1_000_000).toInt()) ?: break
+                if (r.startsWith("GET_STATUS ")) return !r.contains("CONTENTLESS")
+            }
+        }
+        return null
+    }
+
     @Synchronized
     override fun read(addr: Int, n: Int): ByteArray? {
         val out = ByteArray(n)

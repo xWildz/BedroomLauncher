@@ -12,8 +12,8 @@ android {
         applicationId = "com.bedroom.remote"
         minSdk = 26
         targetSdk = 35
-        versionCode = 35
-        versionName = "3.11.0 Pocket Possum"
+        versionCode = 36
+        versionName = "3.11.1 Pocket Possum"
     }
 
     buildTypes {

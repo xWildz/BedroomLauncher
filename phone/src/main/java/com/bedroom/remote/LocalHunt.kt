@@ -21,7 +21,7 @@ object LocalHunt {
     private val PACKAGES = listOf("com.retroarch.aarch64", "com.retroarch", "com.retroarch.ra32")
     private val PLACE = HuntPlace(
         30 * 60_000L,
-        "In RetroArch, check that Network Commands, Network RetroPad and User 1 Network RetroPad are on, then quit RetroArch and open it again.",
+        "In RetroArch, check that Network Commands, Network RetroPad and User 1 Network RetroPad are on, then quit RetroArch and open it again. The game has to run on the mGBA core.",
     )
 
     @Volatile private var hunt: ShinyHunt? = null

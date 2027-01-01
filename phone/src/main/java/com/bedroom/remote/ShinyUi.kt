@@ -34,8 +34,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -122,8 +120,8 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
         dismissButton = { TextButton(onClick = { askSaved = false }) { Text("Not yet") } },
     )
 
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(Ui.Bg).padding(14.dp)) {
+    FullScreenPanel(onClose) {
+        Column(Modifier.fillMaxSize().background(Ui.Bg).panelPadding().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text("Shiny hunter", color = Ui.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold)

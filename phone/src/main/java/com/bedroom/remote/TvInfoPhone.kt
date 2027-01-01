@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -39,8 +40,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -73,8 +72,8 @@ fun TvInfoDialog(tv: TvClient, onClose: () -> Unit) {
         val r = tv.tvInfo()
         if (r == null) error = "Couldn't read the TV (is it on? Bedroom Home 2.2 or newer is needed)" else sections = r
     }
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Column(Modifier.fillMaxSize().background(IBg).padding(14.dp)) {
+    FullScreenPanel(onClose) {
+        Column(Modifier.fillMaxSize().background(IBg).panelPadding().imePadding().padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text("TV info", color = IText, fontSize = 22.sp, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
                 TextButton(onClick = { reload++ }) { Text("Refresh", color = IAccent) }

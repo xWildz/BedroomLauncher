@@ -52,7 +52,8 @@ object ShinyHunter {
                 if (link.read(Gba.EWRAM, 4) != null) return say("ready", "RetroArch $v is ready.")
                 val why = link.refusal.orEmpty()
                 return when {
-                    "memory map" in why || "descriptor" in why -> say("core", "This game runs on an emulator that doesn't share its memory. Use the mGBA core for it.")
+                    ("memory map" in why || "descriptor" in why) && link.gameOpen() == true ->
+                        say("core", "The open game runs on an emulator core that doesn't share its memory. Open Super Emerald with the mGBA core instead.")
                     else -> say("open", "RetroArch is open. Start Super Emerald and load your save.")
                 }
             }

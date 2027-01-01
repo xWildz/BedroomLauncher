@@ -11,8 +11,8 @@ features use this TV's MStar chip service and may not work elsewhere.
 
 | Folder | What | Version |
 |---|---|---|
-| `app/` | **Bedroom Home**: the TV's home screen (Kotlin, Compose for TV), Android 7.0+ | **2.3.2** |
-| `phone/` | **TV Remote**: Android phone app (remote, gamepad, live view, games, bedroom settings, Share to TV), Android 8.0+ | **3.8.4 "Fireside Ferret"** |
+| `app/` | **Bedroom Home**: the TV's home screen (Kotlin, Compose for TV), Android 7.0+ | **2.3.3** |
+| `phone/` | **TV Remote**: Android phone app (remote, gamepad, live view, games, bedroom settings, Share to TV), Android 8.0+ | **3.9.0 "Homing Pigeon"** |
 | `tools/` | **TV Control Panel** and PC scripts (Windows, PowerShell) | panel **v4.2.2** |
 
 What changed in each version: [`CHANGELOG.md`](CHANGELOG.md).
@@ -41,18 +41,12 @@ Every push is built on GitHub (Actions → *Build APKs*); the APKs are under the
 
 - **TV:** double-click `tools\update-from-github.cmd`. It downloads `Bedroom-Home.apk` from the latest release
   and installs it over the current one, with the same checks as `update.cmd`.
-- **Phone:** open the latest release on GitHub on the phone and install `TV-Remote.apk`
-  (also saved to `releases\github\` by the script).
+- **Phone:** TV Remote 3.9 and newer updates itself (gear → *Update by itself*). Raise `versionCode` and the number
+  in `versionName` for every release, or phones won't see it. By hand: install `TV-Remote.apk` from the latest release.
 
 **One-time setup:** GitHub must sign with this PC's Android key, or the APKs won't install over the ones you
-have. In PowerShell on the PC:
-
-```
-[Convert]::ToBase64String([IO.File]::ReadAllBytes("$env:USERPROFILE\.android\debug.keystore")) | Set-Clipboard
-```
-
-Then on GitHub: the repo → Settings → Secrets and variables → Actions → *New repository secret*, name
-`ANDROID_DEBUG_KEYSTORE`, paste, save. Until it's set, the GitHub build stops with a message saying so.
+have. Double-click `tools\github-signing.cmd`: it copies the key and opens the GitHub page to paste it in, as the
+repository secret `ANDROID_DEBUG_KEYSTORE`. Until it's set, the GitHub build only checks that the code builds.
 
 ### Building on the PC
 
@@ -103,6 +97,7 @@ Or open this folder in Android Studio:
 | `ScreenUi.kt`, `VideoPlayer.kt` | Live view (H.264 from the TV), touch, Remote/Gamepad switch |
 | `Gamepad.kt` | Full-screen gamepad and the pad used inside the live view |
 | `AppsUi.kt`, `Roms.kt`, `FilesUi.kt`, `BedroomUi.kt` | Apps & Sleep, Games, file browser, Bedroom tabs |
+| `Updater.kt` | Updates from this repo's GitHub releases |
 | `ShareActivity.kt` | "Bedroom TV" in the phone's Share menu |
 | `CheatsUi.kt`, `TvInfoPhone.kt` | Cheat codes, TV info and speed test screens |
 | `TvTile.kt`, `BoxArt.kt` | Quick Settings tile, game covers |

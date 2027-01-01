@@ -700,6 +700,7 @@ class TvClient(ctx: Context) {
         vararg params: Pair<String, String>,
     ): JSONObject? =
         withContext(Dispatchers.IO) {
+            Updater.busy.incrementAndGet() // no app update in the middle of this
             try {
                 val conn = signed(action, *params, method = "POST")
                 conn.connectTimeout = 5000
@@ -716,6 +717,8 @@ class TvClient(ctx: Context) {
                 }
             } catch (e: Exception) {
                 null
+            } finally {
+                Updater.busy.decrementAndGet()
             }
         }
 

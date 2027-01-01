@@ -21,7 +21,7 @@
 <p>Tap below to pair the <b>TV Remote</b> app with this TV.</p>
 <a class="btn" id="open" href="#">Open TV Remote and pair</a>
 <p id="msg"></p>
-<p>Don't have the app? Install TV Remote first, then scan the TV's QR code again.</p>
+<p>Don't have the app? <a href="https://github.com/xWildz/BedroomLauncher/releases/latest/download/TV-Remote.apk" style="color:#8fb8ff">Download TV Remote</a>, install it, then scan the TV's QR code again.</p>
 <script>
   // The key is in the part after "#", which the browser never sends over the network.
   var m = /k=([a-z2-7]{32})/.exec(location.hash);
@@ -32,7 +32,8 @@
     document.getElementById("msg").textContent = "This link has no pairing code. Scan the QR code on the TV's Phone screen.";
   } else {
     a.href = "intent://pair?h=" + encodeURIComponent(location.hostname) + "&k=" + m[1] +
-             "#Intent;scheme=bedroomtv;package=com.bedroom.remote;end";
+             "#Intent;scheme=bedroomtv;package=com.bedroom.remote;S.browser_fallback_url=" +
+             encodeURIComponent("https://github.com/xWildz/BedroomLauncher/releases/latest") + ";end"; // no app: show the download, not the Play Store
     history.replaceState(null, "", location.pathname); // don't leave the code in the browser's history
   }
 </script>

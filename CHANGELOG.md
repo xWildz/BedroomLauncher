@@ -8,8 +8,8 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 
 | Current versions | |
 |---|---|
-| Bedroom Home (TV) | **2.3.2** (versionCode 47) |
-| TV Remote (phone) | **3.8.4 "Fireside Ferret"** (versionCode 32) |
+| Bedroom Home (TV) | **2.3.3** (versionCode 48) |
+| TV Remote (phone) | **3.9.0 "Homing Pigeon"** (versionCode 33) |
 | PC control panel | **v4.2.2** |
 
 > Older entries were reconstructed from the project notes and the APKs built along the way, so very early
@@ -18,6 +18,10 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## Bedroom Home (TV app)
+
+### 2.3.3 — 2026-12-31
+- The pairing page links to the TV Remote download, and goes there instead of a Play Store error when the app isn't
+  on the phone.
 
 ### 2.3.2 — 2026-12-29
 - Tailscale support removed: the phone remote server only accepts devices on the home network again.
@@ -186,6 +190,11 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## TV Remote (phone app)
+
+### 3.9.0 "Homing Pigeon" — 2026-12-31
+- **Updates itself from GitHub.** Looks for a new release when you open it, downloads it, and installs it a minute
+  after you leave the app. Android may want a tap the first time (and always on Android 11 and older). Turn it off or
+  check by hand under the gear. Only updates signed with the key already on the phone are accepted.
 
 ### 3.8.4 "Fireside Ferret" — 2026-12-29
 - Tailscale removed. The remote only uses the TV's address on your home Wi-Fi, forgets any Tailscale address it had

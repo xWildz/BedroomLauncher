@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- Install this app's own updates from its GitHub releases (see Updater.kt). -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
     <!-- The TV serves plain HTTP on the home network only (192.168.x.x), so cleartext must be allowed. -->
     <application
@@ -87,6 +90,9 @@
 
         <!-- Buttons in notifications from older versions. -->
         <receiver android:name=".TvActionReceiver" android:exported="false" />
+
+        <!-- Android's answer after installing an update. -->
+        <receiver android:name=".UpdateReceiver" android:exported="false" />
 
         <!-- Bring the notification back after a phone restart or app update. -->
         <receiver android:name=".BootReceiver" android:exported="true">

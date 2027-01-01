@@ -171,6 +171,7 @@ fun RemoteApp(tv: TvClient) {
             ) {
                 Header(tv, onSettings = { showSettings = true })
                 ConnectionNote(tv)
+                UpdateNote()
                 when (tab) {
                     Tab.Remote -> RemoteTab(tv, onKeyboard = { showKeyboard = true })
                     Tab.Apps -> LiveAppsTab(tv) { SleepSection(tv) }
@@ -193,6 +194,76 @@ private fun clockAmount(min: Long): String {
         m >= 2 * 1440 -> "${m / 1440} days"
         m >= 120 -> "${m / 60} hours"
         else -> "$m minutes"
+    }
+}
+
+/** "Update ready": only shown when it needs a tap, or while it's installing. */
+@Composable
+private fun UpdateNote() {
+    val ctx = LocalContext.current
+    val s = Updater.state
+    val quiet = Updater.auto(ctx) && !Updater.needsTap && android.os.Build.VERSION.SDK_INT >= 31
+    val text = when (s) {
+        is Updater.State.Ready -> "TV Remote ${s.version} is ready." + if (quiet) " It installs by itself after you leave the app." else ""
+        is Updater.State.Installing -> "Installing TV Remote ${s.version}…"
+        else -> return
+    }
+    Row(
+        Modifier.fillMaxWidth().padding(top = 6.dp).clip(RoundedCornerShape(14.dp)).background(Ui.Card)
+            .padding(start = 14.dp, end = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(text, color = TextC, fontSize = 13.sp, modifier = Modifier.weight(1f).padding(vertical = 10.dp))
+        if (s is Updater.State.Ready) TextButton(onClick = { Updater.install(ctx) }) { Text("Install now") }
+    }
+}
+
+/** Settings: which version this is, and updates from GitHub. */
+@Composable
+private fun UpdateSettings() {
+    val ctx = LocalContext.current
+    var auto by remember { mutableStateOf(Updater.auto(ctx)) }
+    val installed = remember { Updater.installedVersion(ctx) }
+    val s = Updater.state
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Update by itself", color = TextC, fontSize = 15.sp)
+                Text("From GitHub, when you're not using the app", color = Sub, fontSize = 12.sp)
+            }
+            androidx.compose.material3.Switch(
+                checked = auto,
+                onCheckedChange = {
+                    auto = it
+                    Updater.setAuto(ctx, it)
+                    if (it) Updater.check(ctx, asked = true)
+                },
+            )
+        }
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            val line = when (s) {
+                Updater.State.Idle -> "Version $installed"
+                Updater.State.Checking -> "Checking…"
+                Updater.State.UpToDate -> "Version $installed is the newest."
+                is Updater.State.Downloading -> "Downloading ${s.version}… ${s.percent}%"
+                is Updater.State.Ready -> "${s.version} is ready to install."
+                is Updater.State.Installing -> "Installing ${s.version}…"
+                is Updater.State.Failed -> s.why
+            }
+            Text(line, color = if (s is Updater.State.Failed) Warn else Sub, fontSize = 12.sp, modifier = Modifier.weight(1f))
+            when (s) {
+                is Updater.State.Ready -> TextButton(onClick = { Updater.install(ctx) }) { Text("Install") }
+                Updater.State.Idle, Updater.State.UpToDate, is Updater.State.Failed ->
+                    TextButton(onClick = { Updater.check(ctx, asked = true) }) { Text("Check now") }
+                else -> Unit
+            }
+        }
+        // Read again each time the state changes (coming back from Android's settings included).
+        if (auto && !Updater.allowed(ctx)) {
+            TextButton(onClick = { Updater.askAllowed(ctx) }, contentPadding = PaddingValues(0.dp)) {
+                Text("One-time step: let TV Remote install its updates", fontSize = 13.sp)
+            }
+        }
     }
 }
 
@@ -614,7 +685,7 @@ private fun SettingsDialog(tv: TvClient, onDismiss: () -> Unit) {
         onDismissRequest = onDismiss,
         title = { Text("Connect to your TV") },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
                     "Easiest: on the TV press Phone, scan the code with your camera, then tap \"Open in the TV Remote app\".\n\nOr type it in:",
                     color = Sub, fontSize = 14.sp,
@@ -639,6 +710,7 @@ private fun SettingsDialog(tv: TvClient, onDismiss: () -> Unit) {
                         },
                     )
                 }
+                UpdateSettings()
             }
         },
         confirmButton = {

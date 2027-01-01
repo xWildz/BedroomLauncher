@@ -40,6 +40,7 @@ class MainActivity : ComponentActivity() {
         super.onStart()
         // Start the TV service while we're on screen (Android won't let it start from the background).
         if (tv.configured && TvNotification.canPost(this)) TvNotification.show(applicationContext)
+        Updater.appOpened(this)
     }
 
     // Low-latency Wi-Fi while the app is on screen (the phone's Wi-Fi power saving adds 100-300 ms per press).
@@ -64,6 +65,7 @@ class MainActivity : ComponentActivity() {
         super.onStop()
         // Leaving the app: make sure the TV controls are waiting in the notification shade.
         refreshNotification()
+        Updater.appClosed(this)
     }
 
     /**

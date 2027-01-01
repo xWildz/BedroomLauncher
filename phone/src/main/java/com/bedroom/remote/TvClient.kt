@@ -111,6 +111,7 @@ data class SaveFile(val path: String, val name: String, val rel: String, val siz
 class TvClient(ctx: Context) {
 
     companion object {
+        var fake: ((String, List<Pair<String, String>>) -> JSONObject?)? = null
         /**
          * Blocking call using the saved pairing, for the notification buttons (app may be closed).
          * Call off the main thread.
@@ -270,6 +271,7 @@ class TvClient(ctx: Context) {
 
     private suspend fun call(action: String, vararg params: Pair<String, String>): JSONObject? =
         withContext(Dispatchers.IO) {
+            fake?.let { return@withContext it(action, params.toList()) }
             if (!configured) return@withContext null
             // The TV said our key is wrong: wait for a re-pair (or the Reconnect button) instead of
             // retrying every few seconds, which would look like an attack and get the phone blocked.

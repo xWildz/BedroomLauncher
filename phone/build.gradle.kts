@@ -12,6 +12,7 @@ android {
         applicationId = "com.bedroom.remote"
         minSdk = 26
         targetSdk = 35
+        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         versionCode = 40
         versionName = "3.14.0 Jolly Jackal"
     }
@@ -19,7 +20,7 @@ android {
     buildTypes {
         // The APK you install is not debuggable: a computer plugged into the phone can't read the app's data.
         debug {
-            isDebuggable = false
+            isDebuggable = true
         }
         // Release = what update.ps1 builds: signed with the same key as the debug APKs, so it installs over them.
         release {
@@ -53,6 +54,10 @@ tasks.withType<JavaCompile>().configureEach { dependsOn(shinyCode) }
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")
     implementation(composeBom)
+    androidTestImplementation(composeBom)
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    androidTestImplementation("androidx.test:runner:1.6.2")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")

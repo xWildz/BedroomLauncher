@@ -48,16 +48,16 @@ fun WishPicker(wish: HuntWish, legend: Boolean, charm: Boolean, onWish: (HuntWis
     val w = if (legend && wish.perfect in 1..3) wish.copy(perfect = 0) else wish
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Nature", color = Ui.Text, fontSize = 13.sp, modifier = Modifier.width(64.dp))
+            Text("Nature", color = Ui.Text, fontSize = 13.sp, modifier = Modifier.width(74.dp))
             Box(Modifier.weight(1f)) {
                 SegmentRow(
                     listOf("Any", "Best for it", if (w.nature >= 0) Natures.names[w.nature] else "Pick…"),
                     when (w.nature) { HuntWish.ANY -> 0; HuntWish.BEST -> 1; else -> 2 },
                 ) { if (it == 2) menu = true else onWish(w.copy(nature = if (it == 0) HuntWish.ANY else HuntWish.BEST)) }
-                DropdownMenu(menu, { menu = false }, Modifier.heightIn(max = 300.dp)) {
+                DropdownMenu(menu, { menu = false }, Modifier.heightIn(max = 300.dp), containerColor = Ui.Card2) {
                     Natures.names.indices.sortedBy { Natures.names[it] }.forEach { n ->
                         DropdownMenuItem(
-                            text = { Text("${Natures.names[n]}  (${Natures.effect(n)})", fontSize = 14.sp) },
+                            text = { Text("${Natures.names[n]}  (${Natures.effect(n)})", color = Ui.Text, fontSize = 14.sp) },
                             onClick = { menu = false; onWish(w.copy(nature = n)) },
                         )
                     }
@@ -65,7 +65,7 @@ fun WishPicker(wish: HuntWish, legend: Boolean, charm: Boolean, onWish: (HuntWis
             }
         }
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("Perfect IVs", color = Ui.Text, fontSize = 13.sp, lineHeight = 15.sp, modifier = Modifier.width(64.dp))
+            Text("Perfect IVs", color = Ui.Text, fontSize = 13.sp, lineHeight = 15.sp, modifier = Modifier.width(74.dp))
             SegmentRow(amounts.map { if (it == 0) "Any" else if (it == 6) "All 6" else "$it+" }, amounts.indexOf(w.perfect), Modifier.weight(1f)) { onWish(w.copy(perfect = amounts[it])) }
         }
         val secs = HuntOdds.estimate(w, legend, charm)

@@ -11,8 +11,8 @@ features use this TV's MStar chip service and may not work elsewhere.
 
 | Folder | What | Version |
 |---|---|---|
-| `app/` | **Bedroom Home**: the TV's home screen (Kotlin, Compose for TV), Android 7.0+ | **2.4.0** |
-| `phone/` | **TV Remote**: Android phone app (remote, gamepad, live view, games, bedroom settings, Share to TV), Android 8.0+ | **3.10.0 "Glittering Gecko"** |
+| `app/` | **Bedroom Home**: the TV's home screen (Kotlin, Compose for TV), Android 7.0+ | **2.4.1** |
+| `phone/` | **TV Remote**: Android phone app (remote, gamepad, live view, games, bedroom settings, Share to TV), Android 8.0+ | **3.11.0 "Pocket Possum"** |
 | `tools/` | **TV Control Panel** and PC scripts (Windows, PowerShell) | panel **v4.2.2** |
 
 What changed in each version: [`CHANGELOG.md`](CHANGELOG.md).
@@ -33,6 +33,8 @@ Device notes (what was changed on the TV and how to undo it): `DEVICES.md`.
 - **Shiny hunter:** phone → Games → *Shiny hunter* (Pokémon Super Emerald in RetroArch's mGBA core). It needs a
   one-time set-up with RetroArch closed, which turns on RetroArch's network commands and network gamepad. While
   RetroArch is open, other devices on the home network could use those too; the same screen turns them off again.
+  It can also hunt in RetroArch **on the phone** (*On this phone*): there the same settings are switched on by hand, the
+  screen lists them. The game has to stay on screen; the hunt waits while you're in another app.
 - **Share to TV:** on the phone, Share a YouTube/web link or a photo → *Bedroom TV*.
 
 ## Building
@@ -86,7 +88,7 @@ Or open this folder in Android Studio:
 | `KeyInjector.kt`, `GamepadBridge.kt`, `UhidHelper.kt` | Remote keys and virtual gamepads |
 | `ScreenOff.kt` | Screen off / rest, backlight helper, broadcast receiver used by the PC panel |
 | `Health.kt` | Idle detection, health report, night clean-up, Wi-Fi repair, memory watchdog, temperature |
-| `ShinyCore.kt`, `ShinyHunter.kt` | Shiny hunter: reading the game, the hunts themselves (no Android in it, tested by `tools/shiny-test`); set-up, counter and alarm |
+| `ShinyCore.kt`, `ShinyLog.kt`, `ShinyHunter.kt` | Shiny hunter: reading the game, the hunts themselves (no Android in it, tested by `tools/shiny-test`); set-up, counter and alarm |
 | `Fireplace.kt`, `FireSound.kt`, `GameMode.kt`, `RetroCheats.kt`, `SpeedTest.kt` | Fireplace app and its live crackle, game picture mode, cheat files, speed test |
 | `TvInfo.kt`, `TvInfoUi.kt` | The TV info screen (chip and system details, read only) |
 | `Look.kt`, `UpNext.kt`, `SleepSounds.kt` | Weather background + seasonal themes, Up next, the Sleep Sounds app |
@@ -103,7 +105,7 @@ Or open this folder in Android Studio:
 | `AppsUi.kt`, `Roms.kt`, `FilesUi.kt`, `BedroomUi.kt` | Apps & Sleep, Games, file browser, Bedroom tabs |
 | `Updater.kt` | Updates from this repo's GitHub releases |
 | `ShareActivity.kt` | "Bedroom TV" in the phone's Share menu |
-| `ShinyUi.kt`, `HuntService.kt` | Shiny hunter screen, and the count + buzz while a hunt runs |
+| `ShinyUi.kt`, `HuntService.kt`, `LocalHunt.kt` | Shiny hunter screen, the count + buzz while a hunt runs, and hunts on the phone itself (uses the TV app's `ShinyCore.kt` and `ShinyLog.kt`, copied in by Gradle) |
 | `CheatsUi.kt`, `TvInfoPhone.kt` | Cheat codes, TV info and speed test screens |
 | `TvTile.kt`, `BoxArt.kt` | Quick Settings tile, game covers |
 | `TvClient.kt`, `Secure.kt`, `TvNotification.kt` | Talking to the TV, pairing key storage, the notification controls |

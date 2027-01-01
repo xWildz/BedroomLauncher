@@ -367,13 +367,17 @@ class GameView(private val mem: GameMemory) {
             MonData.u16(w, s) < 1000 && MonData.u16(w, s + 2) < 1000 && MonData.u16(w, s + 0x32) in 1..4000
     }
 
-    fun party(): List<Mon> = parties.firstOrNull()?.let { p -> mem.read(p, PARTY)?.let { b -> (0 until 6).mapNotNull { MonData.parse(b, it * MonData.SIZE) } } }
-        .orEmpty()
+    /** The player's party. Null when the game can't be read right now, which is not the same as an empty party. */
+    fun party(): List<Mon>? {
+        val p = parties.firstOrNull() ?: return emptyList()
+        val b = mem.read(p, PARTY) ?: return null
+        return (0 until 6).mapNotNull { MonData.parse(b, it * MonData.SIZE) }
+    }
 
-    /** The wild Pokémon (or trainer's Pokémon) of the current battle, or of the last one. */
-    fun enemies(): List<Mon> {
+    /** The wild Pokémon (or trainer's Pokémon) of the current battle, or of the last one. Null as in [party]. */
+    fun enemies(): List<Mon>? {
         for (p in parties) {
-            val b = mem.read(p + PARTY, 2 * MonData.SIZE) ?: return emptyList()
+            val b = mem.read(p + PARTY, 2 * MonData.SIZE) ?: return null
             val found = (0..1).mapNotNull { MonData.parse(b, it * MonData.SIZE) }
             if (found.isNotEmpty()) {
                 parties = listOf(p)
@@ -408,6 +412,16 @@ enum class HuntMode { WATCH, RESET, WILD }
 /** [ball]: which starter to take from the bag, -1 left, 0 middle (or "just press A"), 1 right. */
 data class HuntPlan(val mode: HuntMode, val ball: Int = 0, val turbo: Boolean = false)
 
+/**
+ * How the hunt treats the device it runs on. [patienceMs]: how long the game may be away (RetroArch closed, in the
+ * background or in its menu) before giving up. [setup]: what to tell the user when RetroArch doesn't listen.
+ */
+data class HuntPlace(val patienceMs: Long, val setup: String) {
+    companion object {
+        val TV = HuntPlace(60_000, "Run the set-up again (with RetroArch closed).")
+    }
+}
+
 sealed class HuntEnd {
     data class Shiny(val mon: Mon) : HuntEnd()
     /** Stopped by the hunter itself: [why] is shown to the user as it is. */
@@ -421,6 +435,7 @@ class ShinyHunt(
     private val plan: HuntPlan,
     private val onStatus: (String) -> Unit,
     private val onChecked: (Mon) -> Unit,
+    private val place: HuntPlace = HuntPlace.TV,
     private val random: Random = Random.Default,
 ) {
     @Volatile private var stop = false
@@ -441,7 +456,7 @@ class ShinyHunt(
         when (plan.mode) {
             HuntMode.WATCH -> watch()
             HuntMode.RESET -> { takeOver(); resets() }
-            HuntMode.WILD -> { takeOver(); wild() }
+            HuntMode.WILD -> { takeOver(); if (plan.turbo) { say("Checking how fast the game can run…"); turboOn() }; wild() }
         }
     } catch (q: Quit) {
         q.end
@@ -462,34 +477,79 @@ class ShinyHunt(
 
     private fun now() = System.nanoTime() / 1_000_000
 
-    /** The game's current screen. Waits while RetroArch is paused or in its menu, and gives up after a minute. */
+    private var lastFrames = 0
+    private var lastChange = 0L
+
+    /**
+     * The game's current screen. Waits while the game stands still (RetroArch's own menu is open, or it's in the
+     * background) with every button released, so nothing is ever pressed in RetroArch's menu.
+     */
     private fun moment(): Moment {
-        game.moment()?.let { return it }
-        val since = now()
-        pad?.hold(0)
-        while (now() - since < 60_000) {
-            pause(500)
-            game.moment()?.let { return it }
-            onStatus("The game isn't answering. Is it open?")
+        val m = game.moment()
+        if (m != null) {
+            if (m.frames != lastFrames || lastChange == 0L) { lastFrames = m.frames; lastChange = now(); return m }
+            if (now() - lastChange < 250) return m
         }
-        problem("The game stopped answering (closed, or RetroArch's menu was open for a minute).")
+        return waitForGame()
     }
+
+    private fun waitForGame(): Moment {
+        pad?.hold(0)
+        val since = now()
+        val said = lastSaid
+        var before: Moment? = null
+        while (now() - since < place.patienceMs) {
+            val m = game.moment()
+            if (m != null && before != null && m.frames != before.frames) {
+                lastFrames = m.frames
+                lastChange = now()
+                if (lastSaid != said) say(said)
+                return m
+            }
+            before = m
+            if (now() - since > 1_000) say("Paused. Go back to the game to carry on.")
+            pause(120)
+        }
+        problem("The game was paused or closed for too long, so the hunt ended. Your count is kept.")
+    }
+
+    /** These wait while the game is in the background, instead of taking "can't read" for "nobody there". */
+    private fun party(): List<Mon> = patiently { game.party() }
+    private fun enemies(): List<Mon> = patiently { game.enemies() }
+
+    private fun <T : Any> patiently(read: () -> T?): T {
+        while (true) {
+            read()?.let { return it }
+            waitForGame()
+        }
+    }
+
+    private var lastSaid = ""
+    private fun say(s: String) { if (s != lastSaid) { lastSaid = s; onStatus(s) } }
+
+    /** How much quicker than normal the game runs, as a factor for waiting times (1 = normal, 0.25 = 4x or faster). */
+    private var pace = 1.0
+    private fun quick(ms: Long) = (ms * pace).toLong()
 
     private fun tap(mask: Int, ms: Long = 90) {
         val p = pad ?: return
+        // The game has to be running right now: two looks, a few frames apart.
+        val a = moment().frames
+        pause(maxOf(20, quick(35)))
+        if (moment().frames == a) waitForGame()
         presses[mask] = (presses[mask] ?: 0) + 1
         p.hold(mask)
-        try { pause(ms) } finally { p.hold(0) }
-        pause(60)
+        try { pause(maxOf(40, quick(ms))) } finally { p.hold(0) }
+        pause(maxOf(25, quick(60)))
     }
 
     // ---- getting started
 
     private fun connect() {
-        onStatus("Finding the game…")
+        say("Finding the game…")
         val since = now()
         while (!game.findMain()) {
-            if (now() - since > 20_000) problem("This doesn't look like Super Emerald. Open the game, load your save and try again.")
+            if (now() - since > maxOf(20_000, place.patienceMs / 3)) problem("I can't see Super Emerald. Open the game and load your save, then try again. If it is open: ${place.setup}")
             pause(700)
         }
     }
@@ -500,7 +560,7 @@ class ShinyHunt(
         if (plan.mode == HuntMode.WILD && !game.findParties()) problem("Load your save first, then start the hunt.")
         if (plan.mode == HuntMode.RESET) game.findParties() // none yet when hunting the very first starter
         pad = pads.firstOrNull { heard(it) }
-            ?: problem("The game doesn't react to my button presses. Run the set-up again (with RetroArch closed).")
+            ?: problem("The game doesn't react to my button presses. ${place.setup}")
         repeat(4) { tap(Gba.B); pause(250) } // closes the Start menu if it's open
         field = theMap()
     }
@@ -540,7 +600,7 @@ class ShinyHunt(
         while (!game.findParties()) {
             // On the map without a party: a new game, so the next Pokémon to turn up is the starter.
             if (moment().walking && !game.inBattle()) { if (strangers == null) strangers = game.everyone() }
-            onStatus(if (strangers == null) "Waiting for your save to load…" else "Watching for your first Pokémon…")
+            say(if (strangers == null) "Waiting for your save to load…" else "Watching for your first Pokémon…")
             val first = strangers?.let { game.newcomer(it) }
             if (first != null) {
                 seen += first.pid
@@ -550,22 +610,17 @@ class ShinyHunt(
             }
             pause(1500)
         }
-        onStatus("Watching. Play as usual.")
-        val owners = game.party().map { it.otId }.toMutableSet()
-        game.party().forEach { seen += it.pid }
+        say("Watching. Play as usual.")
+        val owners = party().map { it.otId }.toMutableSet()
+        party().forEach { seen += it.pid }
         val fighting = game.inBattle()
-        game.enemies().forEach { if (!fighting) seen += it.pid } // left over from the last battle
-        var lost = 0
+        enemies().forEach { if (!fighting) seen += it.pid } // left over from the last battle
         while (true) {
             pause(200)
-            if (game.moment() == null) {
-                if (++lost > 300) problem("The game was closed.")
-                continue
-            }
-            lost = 0
-            val party = game.party()
+            moment() // waits while the game is paused or in the background
+            val party = party()
             party.forEach { owners += it.otId }
-            val fresh = party.filter { it.pid !in seen } + game.enemies().filter { it.pid !in seen && it.otId in owners }
+            val fresh = party.filter { it.pid !in seen } + enemies().filter { it.pid !in seen && it.otId in owners }
             for (m in fresh.distinctBy { it.pid }) {
                 seen += m.pid
                 onChecked(m)
@@ -578,9 +633,10 @@ class ShinyHunt(
 
     private fun resets(): HuntEnd {
         var misses = 0
-        if (plan.turbo) { onStatus("Checking how fast this TV can run the game…"); turboOn() }
+        var lost = 0
+        if (plan.turbo) { say("Checking how fast the game can run…"); turboOn() }
         while (true) {
-            onStatus("Restarting the game…")
+            say("Restarting the game…")
             val before = moment().frames
             mem.command("RESET")
             val sent = now()
@@ -590,7 +646,11 @@ class ShinyHunt(
                 if (now() - sent > 5_000) problem("RetroArch didn't restart the game.")
                 pause(50)
             }
-            loadSave()
+            if (!loadSave()) {
+                if (++lost >= 4) problem("I couldn't get back into the game after restarting it. Do you have an in-game save?")
+                continue
+            }
+            lost = 0
             val mon = meet()
             if (mon == null) {
                 if (++misses >= 3) problem("I pressed A for a while but no Pokémon showed up, 3 times in a row. Save right in front of it, facing it, then try again.")
@@ -602,32 +662,44 @@ class ShinyHunt(
         }
     }
 
-    /** From power-on through the title screen and CONTINUE, back to where the game was saved. */
-    private fun loadSave() {
-        onStatus("Loading your save…")
+    /** The screens between power-on and the map, learned the first time. */
+    private var bootScreens = emptySet<Int>()
+
+    /**
+     * From power-on through the title screen and CONTINUE, back to where the game was saved. False if an A press
+     * slipped through to the map and already opened something (then this try can't be steered any more).
+     */
+    private fun loadSave(): Boolean {
+        say("Loading your save…")
         val since = now()
-        var there = 0
-        while (true) {
-            if (moment().screen == field) {
-                if (++there >= 3) return
-                pause(60)
-                continue
-            }
-            there = 0
-            if (now() - since > 120_000) problem("I couldn't get back into the game after restarting it. Do you have an in-game save?")
+        val passed = HashSet<Int>()
+        while (now() - since < 75_000) {
             tap(Gba.A)
-            pause(random.nextLong(80, 320))
+            val next = now() + quick(random.nextLong(60, 300))
+            do {
+                val m = moment()
+                if (m.screen == field && m.walking) { bootScreens = bootScreens + passed; return true }
+                if (bootScreens.isNotEmpty() && m.screen !in bootScreens) {
+                    pause(30) // some screens only last a frame or two
+                    val again = moment().screen
+                    if (again == field) return true
+                    if (again == m.screen) return false
+                }
+                passed += m.screen
+                pause(10)
+            } while (now() < next)
         }
+        return false
     }
 
     /** Presses A until a new Pokémon appears: in the party (starter, gift) or as the opponent (legendary). */
     private fun meet(): Mon? {
-        onStatus("Talking to it…")
+        say("Talking to it…")
         if (!game.knowsParty) game.findParties()
         val strangers = if (game.knowsParty) emptySet() else game.everyone().orEmpty()
-        val had = game.party().map { it.pid }.toSet()
-        val old = game.enemies().map { it.pid }.toSet()
-        pause(random.nextLong(0, 900)) // a different moment each time, so the game can't repeat itself
+        val had = party().map { it.pid }.toSet()
+        val old = enemies().map { it.pid }.toSet()
+        pause(quick(random.nextLong(0, 900))) // a different moment each time, so the game can't repeat itself
         val since = now()
         var picked = plan.ball == 0
         var lastScreen = 0
@@ -650,11 +722,14 @@ class ShinyHunt(
                 scanned = now()
                 game.newcomer(strangers)?.let { return it }
             }
-            val mon = game.party().firstOrNull { it.pid !in had } ?: game.enemies().firstOrNull { it.pid !in old }
+            val mon = party().firstOrNull { it.pid !in had } ?: enemies().firstOrNull { it.pid !in old }
             if (mon != null) return mon
-            tap(Gba.A)
-            // Look again right away: with the left or right ball, no stray A may land on the bag screen.
-            if (picked) pause(random.nextLong(100, 350)) else pause(random.nextLong(250, 500))
+            if (picked) { tap(Gba.A); pause(quick(random.nextLong(100, 350))); continue }
+            // Left or right ball: no stray A may land on the bag screen. An earlier one (even the last one on the
+            // title screen) may be opening it right now, so wait before pressing, not after.
+            val next = now() + quick(random.nextLong(1_400, 1_900))
+            while (now() < next && moment().screen == field) pause(15)
+            if (moment().screen == field) tap(Gba.A)
         }
         return null
     }
@@ -663,15 +738,16 @@ class ShinyHunt(
 
     private fun wild(): HuntEnd {
         val home = game.spot() ?: problem("I can't tell where you're standing. Save in the game once, then try again.")
-        val owners = game.party().map { it.otId }.toSet()
-        var last = game.enemies().map { it.pid }.toSet()
+        val owners = party().map { it.otId }.toSet()
+        var last = enemies().map { it.pid }.toSet()
         var upDown = false
+        var lane = home.y // the row (or column) it walks along
         var flip = false
         var stuck = 0
         var since = now()
-        onStatus("Walking in the grass…")
+        say("Walking in the grass…")
         while (true) {
-            if (moment().screen != field || game.enemies().any { it.pid !in last }) {
+            if (moment().screen != field || enemies().any { it.pid !in last }) {
                 pad?.hold(0)
                 val mon = waitForOpponent(last)
                 if (mon == null) {
@@ -679,29 +755,36 @@ class ShinyHunt(
                     continue
                 }
                 if (mon.otId !in owners) problem("That's a trainer, not a wild Pokémon. Win this one yourself, then move to grass away from trainers.")
-                last = game.enemies().map { it.pid }.toSet() + mon.pid
+                last = enemies().map { it.pid }.toSet() + mon.pid
                 onChecked(mon)
                 if (mon.shiny) return HuntEnd.Shiny(mon)
-                val second = game.enemies().firstOrNull { it.pid != mon.pid }
+                val second = enemies().firstOrNull { it.pid != mon.pid }
                 if (second != null) { onChecked(second); if (second.shiny) return HuntEnd.Shiny(second) }
                 runAway()
-                game.party().firstOrNull()?.let {
+                party().firstOrNull()?.let {
                     if (it.hp * 4 <= it.maxHp) problem("${it.name} is low on HP (${it.hp}/${it.maxHp}). Heal it, then start again. Your count is kept.")
                 }
                 since = now()
                 stuck = 0
-                onStatus("Walking in the grass…")
+                say("Walking in the grass…")
                 continue
             }
-            val at = game.spot() ?: problem("I lost track of where you're standing.")
+            val at = game.spot() ?: run { waitForGame(); game.spot() } ?: problem("I lost track of where you're standing.")
             if (at.map != home.map || abs(at.x - home.x) > 6 || abs(at.y - home.y) > 6) problem("You're not where the hunt started any more, so I stopped walking.")
             if (now() - since > 180_000) problem("No wild Pokémon for 3 minutes. Is Infinite Repel on, or is this not grass?")
+            // A button pressed just as a battle ended can move the player a tile sideways: walk back to the line first.
+            val aside = if (upDown) at.x - lane else at.y - lane
+            if (aside != 0) {
+                val dir = if (upDown) (if (aside > 0) Gba.LEFT else Gba.RIGHT) else (if (aside > 0) Gba.UP else Gba.DOWN)
+                if (!step(dir, at) && !step(dir, at)) lane = if (upDown) at.x else at.y // something's in the way: walk here instead
+                continue
+            }
             val off = if (upDown) at.y - home.y else at.x - home.x
             val back = if (off == 0) flip.also { flip = !flip } else off > 0
             val dir = if (upDown) (if (back) Gba.UP else Gba.DOWN) else (if (back) Gba.LEFT else Gba.RIGHT)
             if (step(dir, at)) { stuck = 0; continue }
             if (++stuck % 3 == 0) { repeat(2) { tap(Gba.B); pause(200) } } // a message box or a phone call
-            if (stuck == 6 || stuck == 12) { upDown = !upDown; onStatus("Blocked that way, trying the other…") }
+            if (stuck == 6 || stuck == 12) { upDown = !upDown; lane = if (upDown) at.x else at.y; say("Blocked that way, trying the other…") }
             if (stuck >= 18) problem("I can't walk here. Stand in the middle of some grass and start again.")
         }
     }
@@ -724,7 +807,7 @@ class ShinyHunt(
     private fun waitForOpponent(last: Set<Int>): Mon? {
         val since = now()
         while (now() - since < 10_000) {
-            game.enemies().firstOrNull { it.pid !in last }?.let { return it }
+            enemies().firstOrNull { it.pid !in last }?.let { return it }
             pause(80)
         }
         return null
@@ -746,7 +829,7 @@ class ShinyHunt(
      * that closes it, so a mistimed press can never use a move, an item or a ball.
      */
     private fun runAway() {
-        onStatus("Not shiny. Running…")
+        say("Not shiny. Running…")
         val since = now()
         if (battleScreen == 0) { // learn what the battle screen is: the one that stays on
             var same = moment().screen
@@ -764,15 +847,18 @@ class ShinyHunt(
             if (s == field) return
             if (now() - since > 120_000) problem("I couldn't get away from this one. Finish the battle yourself, then start again.")
             tap(Gba.B)
-            if (s != battleScreen) { pause(250); continue }
+            if (s != battleScreen) { pause(quick(250)); continue }
             tap(Gba.B)
-            pause(120)
+            pause(quick(120))
+            // Looked at before every press: once the battle is over, a direction would walk the player away.
+            if (moment().screen != battleScreen) continue
             tap(Gba.RIGHT)
+            if (moment().screen != battleScreen) continue
             tap(Gba.DOWN)
             if (moment().screen != battleScreen) continue
             tap(Gba.A)
             val t = now()
-            while (now() - t < 900) { if (moment().screen == field) return; pause(60) }
+            while (now() - t < quick(900)) { if (moment().screen == field) return; pause(60) }
         }
     }
 
@@ -791,9 +877,13 @@ class ShinyHunt(
      * the game any faster, it's left the way it was.
      */
     private fun turboOn() {
-        if (speed() > 80) return // the player already has it on
-        mem.command("FAST_FORWARD")
-        pause(400)
-        if (speed() > 80) fast = true else { mem.command("FAST_FORWARD"); pause(200) }
+        var now = speed()
+        if (now <= 80) { // above that, the player already has it on
+            mem.command("FAST_FORWARD")
+            pause(400)
+            now = speed()
+            if (now > 80) fast = true else { mem.command("FAST_FORWARD"); pause(200) }
+        }
+        pace = (60 / now).coerceIn(0.25, 1.0)
     }
 }

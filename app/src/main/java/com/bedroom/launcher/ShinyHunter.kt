@@ -5,10 +5,8 @@ import android.media.AudioManager
 import android.media.ToneGenerator
 import android.os.PowerManager
 import android.util.Log
-import org.json.JSONArray
 import org.json.JSONObject
 import kotlin.concurrent.thread
-import kotlin.math.pow
 
 /**
  * The shiny hunter's TV side: RetroArch set-up, start/stop, the counter, and the alarm. The hunt itself is in
@@ -24,34 +22,13 @@ object ShinyHunter {
     @Volatile private var status = ""
     private var screenOn: PowerManager.WakeLock? = null
 
-    private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+    private fun log(ctx: Context) = HuntLog(ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
     private fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
     private fun err(msg: String) = JSONObject().put("ok", false).put("error", msg).toString()
 
     // ---- what the phone shows
 
-    fun json(ctx: Context): String {
-        val p = prefs(ctx)
-        val n = p.getInt("count", 0)
-        val rolls = if (p.getBoolean("charm", false)) 3 else 1
-        val each = 1 - (1 - MonData.SHINY_ODDS / 65536.0).pow(rolls)
-        val tally = runCatching { JSONObject(p.getString("tally", "{}")!!) }.getOrDefault(JSONObject())
-        val top = tally.keys().asSequence().map { it to tally.optInt(it) }.sortedByDescending { it.second }.take(8)
-        return JSONObject().put("ok", true)
-            .put("running", hunt != null)
-            .put("mode", (plan?.mode?.name ?: p.getString("mode", "WATCH")))
-            .put("status", status)
-            .put("count", n)
-            .put("secs", p.getLong("ms", 0) / 1000)
-            .put("charm", rolls > 1)
-            .put("oneIn", Math.round(1 / each))
-            .put("chance", Math.round((1 - (1 - each).pow(n)) * 1000) / 10.0)
-            .put("last", p.getString("last", "") ?: "")
-            .put("tally", JSONArray().apply { top.forEach { put(JSONObject().put("name", it.first).put("n", it.second)) } })
-            .put("end", p.getString("end", null)?.let { JSONObject(it) } ?: JSONObject.NULL)
-            .put("found", JSONArray(p.getString("found", "[]")))
-            .toString()
-    }
+    fun json(ctx: Context): String = log(ctx).json(hunt != null, plan?.mode, status).toString()
 
     // ---- RetroArch's settings
 
@@ -134,17 +111,11 @@ object ShinyHunter {
         val pad = NetPad(PAD_PORT)
         var tick = System.nanoTime()
         fun clock(): Long = System.nanoTime().let { now -> ((now - tick) / 1_000_000).also { tick = now } }
-        val h = ShinyHunt(link, listOf(pad), todo, { status = it }, { mon ->
-            val p = prefs(app)
-            val tally = runCatching { JSONObject(p.getString("tally", "{}")!!) }.getOrDefault(JSONObject())
-            tally.put(mon.name, tally.optInt(mon.name) + 1)
-            p.edit().putInt("count", p.getInt("count", 0) + 1).putLong("ms", p.getLong("ms", 0) + clock())
-                .putString("last", "${mon.name} Lv. ${mon.level}").putString("tally", tally.toString()).apply()
-        })
+        val h = ShinyHunt(link, listOf(pad), todo, { status = it }, { mon -> log(app).checked(mon, clock()) })
         hunt = h
         plan = todo
         status = "Starting…"
-        prefs(app).edit().remove("end").putString("mode", m.name).apply()
+        log(app).started(m)
         stayAwake(app, m != HuntMode.WATCH)
         thread(name = "shiny-hunt") {
             val end = try {
@@ -169,39 +140,28 @@ object ShinyHunter {
     /** Back to zero for a new hunt. The list of shinies found stays. */
     fun reset(ctx: Context): String {
         if (hunt != null) return err("Stop the hunt first")
-        prefs(ctx).edit().remove("count").remove("ms").remove("tally").remove("last").remove("end").apply()
+        log(ctx).reset()
         status = ""
         return json(ctx)
     }
 
     fun charm(ctx: Context, on: Boolean): String {
-        prefs(ctx).edit().putBoolean("charm", on).apply()
+        log(ctx).charm(on)
         return json(ctx)
     }
 
     private fun finish(ctx: Context, link: RetroLink, end: HuntEnd, ms: Long) {
-        val p = prefs(ctx)
-        val e = p.edit().putLong("ms", p.getLong("ms", 0) + ms)
-        val out = JSONObject().put("at", System.currentTimeMillis())
-        when (end) {
-            is HuntEnd.Shiny -> {
-                val name = end.mon.name
-                out.put("kind", "shiny").put("text", "SHINY $name (Lv. ${end.mon.level})!").put("name", name)
-                val found = JSONArray(p.getString("found", "[]"))
-                    .put(JSONObject().put("name", name).put("at", System.currentTimeMillis()).put("count", p.getInt("count", 0)))
-                while (found.length() > 50) found.remove(0)
-                e.putString("found", found.toString())
-                status = "Found one!"
-                link.command("SHOW_MSG SHINY ${name.filter { it.code in 32..126 }}! It's yours to catch.")
-                Health.event(ctx, "Shiny $name after ${p.getInt("count", 0)} checked")
-                thread { ring() }
-            }
-            is HuntEnd.Problem -> { out.put("kind", "problem").put("text", end.why); status = "Stopped" }
-            HuntEnd.Stopped -> { out.put("kind", "stopped").put("text", "Stopped."); status = "Stopped" }
+        val log = log(ctx)
+        val out = log.ended(end, ms)
+        if (end is HuntEnd.Shiny) {
+            status = "Found one!"
+            link.command("SHOW_MSG SHINY ${end.mon.name.filter { it.code in 32..126 }}! It's yours to catch.")
+            Health.event(ctx, "Shiny ${end.mon.name} after ${log.count} checked")
+            thread { ring() }
+        } else {
+            status = "Stopped"
+            stayAwake(ctx, false) // a shiny waits in its battle: then the TV stays awake
         }
-        e.putString("end", out.toString()).commit()
-        // A shiny waits in its battle: keep the TV from dozing off on it for a few hours.
-        if (end !is HuntEnd.Shiny) stayAwake(ctx, false)
         Log.i(TAG, "Shiny hunt ended: $out")
     }
 

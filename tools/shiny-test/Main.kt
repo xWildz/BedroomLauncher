@@ -16,7 +16,7 @@ fun main(a: Array<String>) {
             n++; total++
             val real = link.read(truthAt, 60)!!.let { b -> MonData.u32(b, 48) } == 1
             if (real != m.shiny) { wrong++; println("   !! said ${m.shiny}, truth $real: $m") }
-            if (n <= 2 || m.shiny) println("   #$n ${m.name} Lv${m.level} No.${m.species} shiny=${m.shiny}")
+            if (n <= 2 || m.shiny || a[1] != "0") println("   #$n ${m.name} Lv${m.level} No.${m.species} shiny=${m.shiny}")
         })
         val killer = Thread { try { Thread.sleep(a[4].toLong() * 1000); h.stop() } catch (_: InterruptedException) {} }.apply { isDaemon = true; start() }
         val end = h.run(); killer.interrupt()

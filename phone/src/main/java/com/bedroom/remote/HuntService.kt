@@ -8,6 +8,7 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.graphics.drawable.Icon
 import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.IBinder
@@ -19,6 +20,7 @@ import kotlin.concurrent.thread
 /**
  * While a shiny hunt runs on the TV: shows the count in a notification, and buzzes when it ends (a shiny, or
  * something the hunter needs help with), also with the phone locked. Stops by itself when the hunt is over.
+ * For a hunt on this phone it's also what does the hunting (see [LocalHunt]).
  */
 class HuntService : Service() {
     companion object {
@@ -28,10 +30,13 @@ class HuntService : Service() {
         private const val ALARM_ID = 22
         private const val EVERY_MS = 6_000L
         private const val GIVE_UP_MS = 30 * 60_000L
+        private const val LOCAL = "local"
+        private const val STOP = "com.bedroom.remote.STOP_HUNT"
 
-        fun start(ctx: Context) {
+        /** [local]: the hunt runs on this phone; otherwise follow the one on the TV. */
+        fun start(ctx: Context, local: Boolean = false) {
             try {
-                ctx.startForegroundService(Intent(ctx, HuntService::class.java))
+                ctx.startForegroundService(Intent(ctx, HuntService::class.java).putExtra(LOCAL, local))
             } catch (e: Exception) {
                 Log.w("HuntService", "Couldn't start", e)
             }
@@ -43,12 +48,20 @@ class HuntService : Service() {
     }
 
     @Volatile private var going = false
+    @Volatile private var following = false
+    @Volatile private var hunting = false
     private var wifi: WifiManager.WifiLock? = null
     private var awake: PowerManager.WakeLock? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == STOP) {
+            LocalHunt.action(this, "shinystop", emptyMap())
+            if (!hunting && !following) stopSelf()
+            return START_NOT_STICKY
+        }
+        val local = intent?.getBooleanExtra(LOCAL, false) == true
         val nm = getSystemService(NotificationManager::class.java)
         nm.createNotificationChannel(NotificationChannel(CHANNEL, "Shiny hunt running", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
         nm.createNotificationChannel(
@@ -57,7 +70,7 @@ class HuntService : Service() {
                 vibrationPattern = longArrayOf(0, 600, 200, 600, 200, 600, 200, 1200)
             },
         )
-        val n = progress("Hunting on the TV…")
+        val n = if (local) progress("Go to RetroArch. The hunt starts when the game is on screen.", true) else progress("Hunting on the TV…")
         try {
             if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
             else startForeground(ID, n)
@@ -74,9 +87,12 @@ class HuntService : Service() {
             // The phone's processor would sleep with the screen off, and the alarm would come late.
             awake = getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BedroomRemote:hunt")
                 ?.apply { setReferenceCounted(false); acquire(48 * 3_600_000L) }
-            thread(name = "hunt-watch") { follow(nm) }
         }
-        return START_STICKY
+        if (local) {
+            if (!hunting) { hunting = true; thread(name = "hunt-here") { huntHere(nm) } }
+        } else if (!following) { following = true; thread(name = "hunt-watch") { follow(nm) } }
+        // After being killed: keep following the TV, but don't start pressing buttons on the phone by surprise.
+        return if (local) START_NOT_STICKY else START_STICKY
     }
 
     private fun follow(nm: NotificationManager) {
@@ -98,16 +114,37 @@ class HuntService : Service() {
             }
             try { Thread.sleep(EVERY_MS) } catch (e: InterruptedException) { break }
         }
-        stopSelf()
+        following = false
+        if (!hunting) stopSelf()
     }
 
-    private fun alarm(nm: NotificationManager, end: JSONObject, j: JSONObject) {
+    private fun huntHere(nm: NotificationManager) {
+        val ticker = thread(name = "hunt-count") {
+            var shown = ""
+            while (going && hunting) {
+                try { Thread.sleep(1500) } catch (e: InterruptedException) { break }
+                if (!LocalHunt.running) continue
+                val j = LocalHunt.json(this)
+                val text = "${j.optInt("count")} checked · ${j.optString("status")}"
+                if (text != shown) { shown = text; nm.notify(ID, progress(text, true)) }
+            }
+        }
+        Updater.busy.incrementAndGet() // updating the app would end the hunt
+        val end = try { LocalHunt.run(this) } finally { Updater.busy.decrementAndGet() }
+        hunting = false
+        ticker.interrupt()
+        runCatching { ticker.join(1000) }
+        if (end != null) alarm(nm, end, LocalHunt.json(this), "It's waiting in RetroArch.")
+        if (!following) stopSelf() else nm.notify(ID, progress("Hunting on the TV…"))
+    }
+
+    private fun alarm(nm: NotificationManager, end: JSONObject, j: JSONObject, where: String = "It's waiting on the TV.") {
         val title = when (end.optString("kind")) {
             "shiny" -> "✨ ${end.optString("text")}"
             "problem" -> "The shiny hunt stopped"
             else -> return // you stopped it yourself
         }
-        val text = if (end.optString("kind") == "shiny") "After ${j.optInt("count")} checked. It's waiting on the TV." else end.optString("text")
+        val text = if (end.optString("kind") == "shiny") "After ${j.optInt("count")} checked. $where" else end.optString("text")
         nm.notify(
             ALARM_ID,
             Notification.Builder(this, ALARM).setSmallIcon(R.drawable.ic_stat_tv).setContentTitle(title).setContentText(text)
@@ -121,12 +158,18 @@ class HuntService : Service() {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun progress(text: String): Notification = Notification.Builder(this, CHANNEL)
+    private fun progress(text: String, stop: Boolean = false): Notification = Notification.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_stat_tv).setContentTitle("Shiny hunt").setContentText(text)
-        .setContentIntent(open()).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).build()
+        .setContentIntent(open()).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
+        .apply {
+            if (!stop) return@apply
+            val pi = PendingIntent.getService(this@HuntService, 23, Intent(this@HuntService, HuntService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)
+            addAction(Notification.Action.Builder(Icon.createWithResource(this@HuntService, R.drawable.ic_stat_tv), "Stop", pi).build())
+        }.build()
 
     override fun onDestroy() {
         going = false
+        if (hunting) LocalHunt.action(this, "shinystop", emptyMap())
         runCatching { wifi?.release() }
         runCatching { awake?.release() }
         super.onDestroy()

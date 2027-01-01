@@ -14,6 +14,13 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.UPDATE_PACKAGES_WITHOUT_USER_ACTION" />
 
+    <!-- Shiny hunting on this phone: see whether RetroArch is installed. -->
+    <queries>
+        <package android:name="com.retroarch" />
+        <package android:name="com.retroarch.aarch64" />
+        <package android:name="com.retroarch.ra32" />
+    </queries>
+
     <!-- The TV serves plain HTTP on the home network only (192.168.x.x), so cleartext must be allowed. -->
     <application
         android:label="@string/app_name"
@@ -76,7 +83,7 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
-        <!-- Counts along and buzzes while a shiny hunt runs on the TV. -->
+        <!-- Counts along and buzzes while a shiny hunt runs on the TV, and runs the hunts on this phone. -->
         <service
             android:name=".HuntService"
             android:exported="false"

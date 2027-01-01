@@ -8,8 +8,8 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 
 | Current versions | |
 |---|---|
-| Bedroom Home (TV) | **2.4.0** (versionCode 49) |
-| TV Remote (phone) | **3.10.0 "Glittering Gecko"** (versionCode 34) |
+| Bedroom Home (TV) | **2.4.1** (versionCode 50) |
+| TV Remote (phone) | **3.11.0 "Pocket Possum"** (versionCode 35) |
 | PC control panel | **v4.2.2** |
 
 > Older entries were reconstructed from the project notes and the APKs built along the way, so very early
@@ -18,6 +18,11 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## Bedroom Home (TV app)
+
+### 2.4.1 — 2027-01-01
+- **Shiny hunter:** never presses anything while RetroArch's own menu is open; waits and carries on afterwards. Fast-forward
+  also works for wild hunts, and waiting times shrink with it. Takes the chosen starter reliably (at some speeds it
+  could pick the middle ball). Walks back to its line after each battle instead of slowly drifting out of the grass.
 
 ### 2.4.0 — 2026-12-31
 - **Shiny hunter for Pokémon Super Emerald.** Reads the running game through RetroArch's network commands and uses the
@@ -199,6 +204,11 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## TV Remote (phone app)
+
+### 3.11.0 "Pocket Possum" — 2027-01-01
+- **Shiny hunter: "On this phone".** The same hunts in RetroArch on the phone, without the TV. Needs two RetroArch
+  settings switched on by hand once (the screen lists them). Count and Stop are in the notification. Not yet tried on a
+  real phone.
 
 ### 3.10.0 "Glittering Gecko" — 2026-12-31
 - **Games tab: Shiny hunter.** Pick starter, legendary, wild or "I play", see the count, time and chance so far, and get

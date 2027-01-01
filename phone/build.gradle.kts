@@ -12,8 +12,8 @@ android {
         applicationId = "com.bedroom.remote"
         minSdk = 26
         targetSdk = 35
-        versionCode = 34
-        versionName = "3.10.0 Glittering Gecko"
+        versionCode = 35
+        versionName = "3.11.0 Pocket Possum"
     }
 
     buildTypes {
@@ -40,6 +40,15 @@ android {
         jvmTarget = "17"
     }
 }
+
+// The shiny hunter is the same on the TV and the phone: take it from the TV app, so there's only one copy to fix.
+val shinyCode = tasks.register<Copy>("shinyCode") {
+    from("../app/src/main/java/com/bedroom/launcher") { include("ShinyCore.kt", "ShinyLog.kt") }
+    into(layout.buildDirectory.dir("generated/shiny/com/bedroom/launcher"))
+}
+android.sourceSets["main"].java.srcDir(layout.buildDirectory.dir("generated/shiny"))
+tasks.withType<org.jetbrains.kotlin.gradle.tasks.KotlinCompile>().configureEach { dependsOn(shinyCode) }
+tasks.withType<JavaCompile>().configureEach { dependsOn(shinyCode) }
 
 dependencies {
     val composeBom = platform("androidx.compose:compose-bom:2024.12.01")

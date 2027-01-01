@@ -74,13 +74,19 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
     var busy by remember { mutableStateOf(false) }
     var askSaved by remember { mutableStateOf(false) }
     var checks by remember { mutableIntStateOf(0) }
+    val saved = remember { ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE) }
+    var local by remember { mutableStateOf(LocalHunt.running || saved.getBoolean("shinyHere", false)) }
     val running = j?.optBoolean("running") == true
 
-    LaunchedEffect(Unit) {
+    /** The TV's hunter or this phone's, whichever is picked at the top. */
+    suspend fun ask(name: String, vararg params: Pair<String, String>): JSONObject? =
+        if (local) LocalHunt.action(ctx, name, params.toMap()) else tv.action(name, *params)
+
+    LaunchedEffect(local) {
         HuntService.clearAlarm(ctx)
-        var first = true
+        var first = !local
         while (true) {
-            tv.action("shiny")?.takeIf { it.optBoolean("ok") }?.let {
+            ask("shiny")?.takeIf { it.optBoolean("ok") }?.let {
                 j = it
                 if (first && it.optBoolean("running")) HuntService.start(ctx) // e.g. the phone was restarted
                 first = false
@@ -88,10 +94,10 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
             delay(2000)
         }
     }
-    LaunchedEffect(running, checks) {
+    LaunchedEffect(running, checks, local) {
         if (running) return@LaunchedEffect
         while (true) { // until the game is ready, so "open the game" turns green by itself
-            val r = tv.action("shinycheck")
+            val r = ask("shinycheck")
             ready = r ?: JSONObject().put("state", "error").put("text", "Can't reach the TV")
             if (r != null && !r.has("state")) ready = JSONObject().put("state", "error").put("text", "Update Bedroom Home on the TV first (2.4.0 or newer).")
             delay(if (r?.optString("state") == "ready") 15_000 else 4_000)
@@ -101,9 +107,9 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
     fun go() {
         busy = true; note = null
         scope.launch {
-            val r = tv.action("shinystart", "mode" to kind.mode, "ball" to (if (kind == Kind.STARTER) ball else 0).toString(), "turbo" to if (turbo && kind.mode == "RESET") "1" else "0")
-            if (r?.optBoolean("ok") == true) HuntService.start(ctx) else note = r?.optString("error") ?: "Can't reach the TV"
-            tv.action("shiny")?.let { j = it }
+            val r = ask("shinystart", "mode" to kind.mode, "ball" to (if (kind == Kind.STARTER) ball else 0).toString(), "turbo" to if (turbo && kind != Kind.WATCH) "1" else "0")
+            if (r?.optBoolean("ok") == true) HuntService.start(ctx, local) else note = r?.optString("error") ?: "Can't reach the TV"
+            ask("shiny")?.let { j = it }
             busy = false
         }
     }
@@ -126,6 +132,9 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
                 TextButton(onClick = onClose) { Text("Close", color = Ui.Accent) }
             }
             Column(Modifier.weight(1f).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (!running) SegmentRow(listOf("On the TV", "On this phone"), if (local) 1 else 0) {
+                    if (local != (it == 1)) { local = it == 1; j = null; ready = null; note = null; saved.edit().putBoolean("shinyHere", local).apply() }
+                }
                 val d = j
                 val end = d?.optJSONObject("end")
                 if (!running && end != null && end.optString("kind") != "stopped") {
@@ -133,7 +142,7 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
                     Panel {
                         Text(if (shiny) "✨ ${end.optString("text")}" else "The hunt stopped", color = if (shiny) SGold else SWarn, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         Text(
-                            if (shiny) "It's waiting on the TV. I've let go of the controls. Catch it, then save in the game." else end.optString("text"),
+                            if (shiny) "It's waiting ${if (local) "in RetroArch" else "on the TV"}. I've let go of the controls. Catch it, then save in the game." else end.optString("text"),
                             color = Ui.Text, fontSize = 14.sp,
                         )
                     }
@@ -144,6 +153,7 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
                     Text("%,d checked".format(d.optInt("count")), color = Ui.Text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
                     Text("${span(d.optLong("secs"))} · 1 in %,d each · %.1f%% chance of a shiny by now".format(d.optInt("oneIn"), d.optDouble("chance")), color = Ui.Sub, fontSize = 13.sp)
                     if (running) Text(d.optString("status"), color = SGood, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
+                    if (running && local) Text("Go back to RetroArch now. The hunt only runs while the game is on screen, and waits when you leave it. Stop is also in the notification.", color = SGold, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
                     val t = d.optJSONArray("tally")
                     if (t != null && t.length() > 0) Text(
                         (0 until t.length()).joinToString("  ·  ") { i -> t.getJSONObject(i).let { "${it.optString("name")} ${it.optInt("n")}" } },
@@ -151,9 +161,9 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
                     )
                     Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 4.dp)) {
                         Text("I have the Shiny Charm (Prof. Oak)", color = Ui.Text, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                        Switch(d.optBoolean("charm"), { on -> scope.launch { tv.action("shinycharm", "on" to if (on) "1" else "0")?.let { j = it } } })
+                        Switch(d.optBoolean("charm"), { on -> scope.launch { ask("shinycharm", "on" to if (on) "1" else "0")?.let { j = it } } })
                     }
-                    if (!running && d.optInt("count") > 0) TextButton(onClick = { scope.launch { tv.action("shinyreset")?.takeIf { it.optBoolean("ok") }?.let { j = it } } }) {
+                    if (!running && d.optInt("count") > 0) TextButton(onClick = { scope.launch { ask("shinyreset")?.takeIf { it.optBoolean("ok") }?.let { j = it } } }) {
                         Text("Start counting from 0", color = Ui.Accent)
                     }
                 }
@@ -179,6 +189,19 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
                         }
                     }
 
+                    if (local) Panel {
+                        Text("One-time set-up in RetroArch", color = Ui.Text, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            "1. Settings → User Interface → Show Advanced Settings: on\n" +
+                                "2. Settings → Network → Network Commands: on\n" +
+                                "3. Same page → Network RetroPad: on\n" +
+                                "4. Same page → User 1 Network RetroPad: on\n" +
+                                "5. Main Menu → Quit, then open RetroArch again",
+                            color = Ui.Text, fontSize = 13.sp, modifier = Modifier.padding(vertical = 6.dp),
+                        )
+                        Text("Use the mGBA core. While RetroArch is open, other devices on the same Wi-Fi could use these settings too, so switch them off on public Wi-Fi.", color = Ui.Sub, fontSize = 12.sp)
+                    }
+
                     // ---- what to hunt
                     Panel {
                         SegmentRow(Kind.values().map { it.label }, kind.ordinal) { kind = Kind.values()[it] }
@@ -187,10 +210,10 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
                             Text("Which ball in Birch's bag? For a gift from a person, leave it on Middle.", color = Ui.Sub, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
                             SegmentRow(listOf("Left", "Middle", "Right"), ball + 1) { ball = it - 1 }
                         }
-                        if (kind.mode == "RESET") Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                        if (kind != Kind.WATCH) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                             Column(Modifier.weight(1f)) {
                                 Text("Fast-forward", color = Ui.Text, fontSize = 14.sp)
-                                Text("If the TV can run the game faster than normal", color = Ui.Sub, fontSize = 12.sp)
+                                Text(if (local) "Hunts faster, uses more battery" else "If the TV can run the game faster than normal", color = Ui.Sub, fontSize = 12.sp)
                             }
                             Switch(turbo, { turbo = it })
                         }
@@ -206,7 +229,7 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
                         Text("✨ ${it.optString("name")} · after ${it.optInt("count")} · ${day.format(Date(it.optLong("at")))}", color = SGold, fontSize = 13.sp)
                     }
                 }
-                if (!running && ready?.optString("state") in setOf("ready", "open")) TextButton(onClick = {
+                if (!local && !running && ready?.optString("state") in setOf("ready", "open")) TextButton(onClick = {
                     scope.launch {
                         val r = tv.action("shinysetup", "on" to "0")
                         note = if (r?.optBoolean("ok") == true) "Turned off." else r?.optString("error") ?: "Can't reach the TV"
@@ -215,7 +238,7 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
                 }) { Text("Turn the RetroArch settings off again", color = Ui.Sub, fontSize = 12.sp) }
             }
             Spacer(Modifier.height(8.dp))
-            if (running) Big("Stop", !busy, SWarn) { busy = true; scope.launch { tv.action("shinystop"); delay(800); tv.action("shiny")?.let { j = it }; busy = false } }
+            if (running) Big("Stop", !busy, SWarn) { busy = true; scope.launch { ask("shinystop"); delay(800); ask("shiny")?.let { j = it }; busy = false } }
             else Big(if (busy) "Starting…" else "Start hunting", !busy && ready?.optString("state") == "ready") { if (kind.mode == "RESET") askSaved = true else go() }
         }
     }

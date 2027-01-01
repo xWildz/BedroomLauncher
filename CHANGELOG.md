@@ -8,8 +8,8 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 
 | Current versions | |
 |---|---|
-| Bedroom Home (TV) | **2.5.0** (versionCode 54) |
-| TV Remote (phone) | **3.13.0 "Lucky Lynx"** (versionCode 39) |
+| Bedroom Home (TV) | **2.6.0** (versionCode 55) |
+| TV Remote (phone) | **3.14.0 "Jolly Jackal"** (versionCode 40) |
 | PC control panel | **v4.2.2** |
 
 > Older entries were reconstructed from the project notes and the APKs built along the way, so very early
@@ -18,6 +18,14 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## Bedroom Home (TV app)
+
+### 2.6.0 — 2027-01-01
+- **Shiny hunter: choose the nature and how many perfect IVs** (starters, gifts and legendaries, with RNG timing). It works
+  out from the first Pokémon how the game rolls IVs, then waits for a frame that gives all of it. "Best" picks the usual
+  competitive natures for that Pokémon.
+- **Much shorter waits.** It looks far ahead right after each restart, and restarts again when the next good frame is further
+  off than a fresh set of random numbers would be on average.
+- **Countdown** to the shiny frame, sent to the phone. It notices the Shiny Charm by itself.
 
 ### 2.5.0 — 2027-01-01
 - **Shiny hunter: RNG timing** for starters, gifts and legendaries. It reads the game's random numbers, looks ahead for a
@@ -223,6 +231,13 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## TV Remote (phone app)
+
+### 3.14.0 "Jolly Jackal" — 2027-01-01
+- **The shiny hunter is built into the gamepad**: start, watch and stop a hunt on the TV without leaving the pad. The pad is
+  locked while the hunter presses the buttons, so a stray thumb can't spoil it.
+- **Countdown timer to the shiny frame** on the gamepad, in the Shiny hunter screen and in the notification.
+- **Nature and perfect IVs** to choose, with about how long that takes. Needs Bedroom Home 2.6.0 for hunts on the TV.
+- A shiny's nature and IVs are shown with it and kept in the "Found" list.
 
 ### 3.13.0 "Lucky Lynx" — 2027-01-01
 - **Shiny hunter: "RNG timing"** switch for starters and legendaries, on the TV (2.5.0 or newer) and on this phone.

@@ -146,6 +146,7 @@ internal fun HuntStrip(h: PadHunt, modifier: Modifier = Modifier) {
                 if (counting(s)) HuntCountdown(s, 38.sp)
                 else Text("%,d checked".format(s.optInt("count")), color = Ui.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                 if (!counting(s)) Text(s.optString("status"), color = HGood, fontSize = 12.sp, lineHeight = 15.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (s.optString("note").isNotBlank()) Text(s.optString("note"), color = Ui.Text, fontSize = 12.sp, lineHeight = 15.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (h.locked) Text("The pad is locked while it hunts", color = Ui.Sub, fontSize = 11.sp, maxLines = 1)
                 Pill("Stop hunting", HWarn, !h.busy) { h.stop() }
             }

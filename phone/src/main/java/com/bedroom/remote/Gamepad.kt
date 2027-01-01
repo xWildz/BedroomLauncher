@@ -214,7 +214,7 @@ fun GamepadScreen(tv: TvClient, onExit: () -> Unit) {
             .windowInsetsPadding(WindowInsets.displayCutout)
             .padding(horizontal = 18.dp, vertical = 10.dp),
     ) {
-        val small = maxHeight < 340.dp
+        val small = maxHeight < 340.dp || maxWidth < 680.dp
         val dpad = if (small) 170.dp else 210.dp
         val face = if (small) 58.dp else 70.dp
         val faded = Modifier.alpha(if (hunt.locked) 0.3f else 1f)

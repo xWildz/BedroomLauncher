@@ -1,5 +1,12 @@
 package com.bedroom.remote
 
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.text.style.TextAlign
+import kotlinx.coroutines.launch
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.view.HapticFeedbackConstants
@@ -26,7 +33,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -76,6 +82,9 @@ object Pad {
     const val SELECT = 1 shl 10 // BTN_SELECT
     const val START = 1 shl 11  // BTN_START
     const val MENU = 1 shl 12   // BTN_MODE (bind as RetroArch "Menu toggle")
+
+    /** A + B + Start + Select together: every Game Boy and GBA Pokémon game restarts itself on this. */
+    const val RESET = A or B or START or SELECT
 }
 
 /** Sends the pad state to the TV over UDP (signed) on every change, plus a heartbeat. */
@@ -181,6 +190,16 @@ fun GamepadScreen(tv: TvClient, onExit: () -> Unit) {
         }
     }
 
+    fun tapMenu() {
+        setButton(Pad.MENU, true)
+        scope.launch { delay(120); setButton(Pad.MENU, false) }
+    }
+
+    fun resetGame() {
+        setButton(Pad.RESET, true)
+        scope.launch { delay(350); setButton(Pad.RESET, false) }
+    }
+
     BoxWithConstraints(
         Modifier
             .fillMaxSize()
@@ -192,14 +211,48 @@ fun GamepadScreen(tv: TvClient, onExit: () -> Unit) {
         val dpad = if (small) 170.dp else 210.dp
         val face = if (small) 58.dp else 70.dp
 
-        // Shoulder buttons
-        Row(Modifier.align(Alignment.TopStart), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PadButton("L2", Pad.L2, ::setButton, Modifier.size(72.dp, 40.dp), RoundedCornerShape(12.dp))
-            PadButton("L", Pad.L, ::setButton, Modifier.size(96.dp, 40.dp), RoundedCornerShape(12.dp))
-        }
-        Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            PadButton("R", Pad.R, ::setButton, Modifier.size(96.dp, 40.dp), RoundedCornerShape(12.dp))
-            PadButton("R2", Pad.R2, ::setButton, Modifier.size(72.dp, 40.dp), RoundedCornerShape(12.dp))
+        // Top: leave on the left, who you are in the middle, games on the right. Under it the shoulder buttons, in the corners.
+        Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TapPill("✕ Exit", Faint) { onExit() }
+                    TapPill("⌂ Home", Color(0xFF8FB8FF)) {
+                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        tv.send(scope, "home")
+                    }
+                }
+                TapPill(playerLabel(tv, player), playerColor(tv, player)) {
+                    // Release everything on the old pad before switching. Auto -> 1 -> 2 -> Auto.
+                    sender.releaseAll()
+                    player = (player + 1) % 3
+                    sender.player = player
+                    prefs.edit().putInt("player2", player).apply()
+                }
+                Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)) {
+                    TapPill("☰ Menu", Faint) { tapMenu() }
+                    TapPill("Continue", Color(0xFFB9A8FF)) {
+                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        tv.send(scope, "continuegame")
+                    }
+                    TapPill("RetroArch", Color(0xFF7BE0A0)) {
+                        view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                        tv.send(scope, "open", "pkg" to "com.retroarch")
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                PadButton("L", Pad.L, ::setButton, Modifier.size(104.dp, 42.dp), RoundedCornerShape(12.dp))
+                Spacer(Modifier.width(8.dp))
+                PadButton("L2", Pad.L2, ::setButton, Modifier.size(64.dp, 42.dp), RoundedCornerShape(12.dp))
+                Text(
+                    gamepadNote(tv, player), color = Faint, fontSize = 11.sp, maxLines = 2, textAlign = TextAlign.Center,
+                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp),
+                )
+                PadButton("R2", Pad.R2, ::setButton, Modifier.size(64.dp, 42.dp), RoundedCornerShape(12.dp))
+                Spacer(Modifier.width(8.dp))
+                PadButton("R", Pad.R, ::setButton, Modifier.size(104.dp, 42.dp), RoundedCornerShape(12.dp))
+            }
         }
 
         // D-pad (slide your thumb between directions; diagonals work)
@@ -208,16 +261,14 @@ fun GamepadScreen(tv: TvClient, onExit: () -> Unit) {
             hat = hat,
             onHat = ::setHat,
             modifier = Modifier
-                .align(Alignment.CenterStart)
-                .offset(y = 18.dp)
+                .align(Alignment.BottomStart)
                 .systemGestureExclusion(),
         )
 
         // Face buttons: X top, Y left, B right, A bottom
         Box(
             Modifier
-                .align(Alignment.CenterEnd)
-                .offset(y = 18.dp)
+                .align(Alignment.BottomEnd)
                 .size(face * 3)
                 .systemGestureExclusion(),
         ) {
@@ -227,46 +278,17 @@ fun GamepadScreen(tv: TvClient, onExit: () -> Unit) {
             PadButton("B", Pad.B, ::setButton, Modifier.align(Alignment.CenterEnd).size(face), CircleShape, Color(0xFFFFD27A))
         }
 
-        // Middle: Select / Menu / Start, and the exit button
+        // Middle: Select, Start, and the game's reset (held, so a stray thumb can't throw away your progress)
         Column(
-            Modifier.align(Alignment.Center).offset(y = 30.dp),
+            Modifier.align(Alignment.BottomCenter).padding(bottom = if (small) 30.dp else 52.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 PadButton("Select", Pad.SELECT, ::setButton, Modifier.size(88.dp, 36.dp), RoundedCornerShape(18.dp))
                 PadButton("Start", Pad.START, ::setButton, Modifier.size(88.dp, 36.dp), RoundedCornerShape(18.dp))
             }
-            Spacer(Modifier.height(12.dp))
-            PadButton("Menu", Pad.MENU, ::setButton, Modifier.size(88.dp, 36.dp), RoundedCornerShape(18.dp), Faint)
-        }
-        Column(Modifier.align(Alignment.TopCenter), horizontalAlignment = Alignment.CenterHorizontally) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TapPill("▶ RetroArch", Color(0xFF7BE0A0)) {
-                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    tv.send(scope, "open", "pkg" to "com.retroarch")
-                }
-                TapPill("▶ Continue", Color(0xFFB9A8FF)) {
-                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    tv.send(scope, "continuegame")
-                }
-                TapPill(playerLabel(tv, player), playerColor(tv, player)) {
-                    // Release everything on the old pad before switching. Auto -> 1 -> 2 -> Auto.
-                    sender.releaseAll()
-                    player = (player + 1) % 3
-                    sender.player = player
-                    prefs.edit().putInt("player2", player).apply()
-                }
-                TapPill("✕ Exit", Faint) { onExit() }
-                TapPill("⌂ TV Home", Color(0xFF8FB8FF)) {
-                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-                    tv.send(scope, "home")
-                }
-            }
-            Text(
-                gamepadNote(tv, player),
-                color = Faint, fontSize = 11.sp,
-                modifier = Modifier.padding(top = 6.dp),
-            )
+            Spacer(Modifier.height(14.dp))
+            ResetButton(Modifier.size(150.dp, 36.dp), ::resetGame)
         }
     }
 }
@@ -301,6 +323,7 @@ private fun gamepadNote(tv: TvClient, player: Int): String {
 private fun TapPill(label: String, color: Color, onTap: () -> Unit) {
     Box(
         Modifier
+            .height(36.dp)
             .clip(RoundedCornerShape(16.dp))
             .background(BtnBase)
             .border(1.dp, color.copy(alpha = 0.35f), RoundedCornerShape(16.dp))
@@ -310,8 +333,40 @@ private fun TapPill(label: String, color: Color, onTap: () -> Unit) {
                     if (waitForUpOrCancellation() != null) onTap()
                 }
             }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
-    ) { Text(label, color = color, fontSize = 13.sp) }
+            .padding(horizontal = 12.dp),
+        contentAlignment = Alignment.Center,
+    ) { Text(label, color = color, fontSize = 13.sp, maxLines = 1) }
+}
+
+/** Hold for 0.8 s (it fills up) to restart the Pokémon game. Goes back to the last in-game save. */
+@Composable
+private fun ResetButton(modifier: Modifier, onReset: () -> Unit) {
+    val scope = rememberCoroutineScope()
+    val fill = remember { Animatable(0f) }
+    val color = Color(0xFFFF8A80)
+    val shape = RoundedCornerShape(18.dp)
+    val fire by rememberUpdatedState(onReset)
+    Box(
+        modifier
+            .clip(shape)
+            .background(BtnBase)
+            .drawBehind { drawRect(color.copy(alpha = 0.45f), size = size.copy(width = size.width * fill.value)) }
+            .border(1.dp, color.copy(alpha = 0.5f), shape)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false)
+                    val job = scope.launch {
+                        fill.snapTo(0f)
+                        fill.animateTo(1f, tween(800, easing = LinearEasing))
+                        fire()
+                    }
+                    waitForUpOrCancellation()
+                    job.cancel()
+                    scope.launch { fill.animateTo(0f, tween(150)) }
+                }
+            },
+        contentAlignment = Alignment.Center,
+    ) { Text("Hold to reset", color = color, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, maxLines = 1) }
 }
 
 @Composable
@@ -438,6 +493,12 @@ class PadController(val sender: GamepadSender, private val view: android.view.Vi
         }
     }
 
+    suspend fun tap(bits: Int, ms: Long) {
+        press(bits, true)
+        delay(ms)
+        press(bits, false)
+    }
+
     fun switchPlayer() {
         sender.releaseAll()
         buttons = 0; hat = 8
@@ -468,15 +529,16 @@ fun rememberPad(tv: TvClient): PadController {
 /** Compact pad for under the live picture (portrait). */
 @Composable
 fun PortraitPad(tv: TvClient, pad: PadController, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth()) {
-            PadButton("L2", Pad.L2, pad::press, Modifier.size(58.dp, 34.dp), RoundedCornerShape(12.dp))
-            Spacer(Modifier.width(8.dp))
             PadButton("L", Pad.L, pad::press, Modifier.size(72.dp, 34.dp), RoundedCornerShape(12.dp))
-            Spacer(Modifier.weight(1f))
-            PadButton("R", Pad.R, pad::press, Modifier.size(72.dp, 34.dp), RoundedCornerShape(12.dp))
             Spacer(Modifier.width(8.dp))
+            PadButton("L2", Pad.L2, pad::press, Modifier.size(58.dp, 34.dp), RoundedCornerShape(12.dp))
+            Spacer(Modifier.weight(1f))
             PadButton("R2", Pad.R2, pad::press, Modifier.size(58.dp, 34.dp), RoundedCornerShape(12.dp))
+            Spacer(Modifier.width(8.dp))
+            PadButton("R", Pad.R, pad::press, Modifier.size(72.dp, 34.dp), RoundedCornerShape(12.dp))
         }
         Spacer(Modifier.height(12.dp))
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
@@ -485,7 +547,6 @@ fun PortraitPad(tv: TvClient, pad: PadController, modifier: Modifier = Modifier)
             Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PadButton("Select", Pad.SELECT, pad::press, Modifier.size(64.dp, 30.dp), RoundedCornerShape(15.dp))
                 PadButton("Start", Pad.START, pad::press, Modifier.size(64.dp, 30.dp), RoundedCornerShape(15.dp))
-                PadButton("Menu", Pad.MENU, pad::press, Modifier.size(64.dp, 30.dp), RoundedCornerShape(15.dp), Faint)
             }
             Spacer(Modifier.weight(1f))
             FaceButtons(48.dp, pad, Modifier.systemGestureExclusion())
@@ -493,7 +554,13 @@ fun PortraitPad(tv: TvClient, pad: PadController, modifier: Modifier = Modifier)
         Spacer(Modifier.height(10.dp))
         Row(verticalAlignment = Alignment.CenterVertically) {
             TapPill(playerLabel(tv, pad.player), playerColor(tv, pad.player)) { pad.switchPlayer() }
-            Spacer(Modifier.width(10.dp))
+            Spacer(Modifier.width(8.dp))
+            TapPill("☰ Menu", Faint) { scope.launch { pad.tap(Pad.MENU, 120) } }
+            Spacer(Modifier.width(8.dp))
+            ResetButton(Modifier.size(118.dp, 34.dp)) { scope.launch { pad.tap(Pad.RESET, 350) } }
+        }
+        Spacer(Modifier.height(4.dp))
+        Row {
             Text(gamepadNote(tv, pad.player), color = Faint, fontSize = 11.sp)
         }
     }
@@ -502,20 +569,21 @@ fun PortraitPad(tv: TvClient, pad: PadController, modifier: Modifier = Modifier)
 /** See-through pad laid over the full-screen picture (landscape). */
 @Composable
 fun OverlayPad(pad: PadController, modifier: Modifier = Modifier) {
+    val scope = rememberCoroutineScope()
     Box(modifier.fillMaxSize().alpha(0.72f).padding(horizontal = 18.dp, vertical = 12.dp)) {
         Row(Modifier.align(Alignment.TopStart), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PadButton("L2", Pad.L2, pad::press, Modifier.size(62.dp, 36.dp), RoundedCornerShape(12.dp))
             PadButton("L", Pad.L, pad::press, Modifier.size(80.dp, 36.dp), RoundedCornerShape(12.dp))
+            PadButton("L2", Pad.L2, pad::press, Modifier.size(62.dp, 36.dp), RoundedCornerShape(12.dp))
         }
         Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            PadButton("R", Pad.R, pad::press, Modifier.size(80.dp, 36.dp), RoundedCornerShape(12.dp))
             PadButton("R2", Pad.R2, pad::press, Modifier.size(62.dp, 36.dp), RoundedCornerShape(12.dp))
+            PadButton("R", Pad.R, pad::press, Modifier.size(80.dp, 36.dp), RoundedCornerShape(12.dp))
         }
         DPad(156.dp, pad.hat, pad::moveHat, Modifier.align(Alignment.BottomStart).systemGestureExclusion())
         FaceButtons(52.dp, pad, Modifier.align(Alignment.BottomEnd).systemGestureExclusion())
         Row(Modifier.align(Alignment.BottomCenter), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             PadButton("Select", Pad.SELECT, pad::press, Modifier.size(70.dp, 30.dp), RoundedCornerShape(15.dp))
-            PadButton("Menu", Pad.MENU, pad::press, Modifier.size(62.dp, 30.dp), RoundedCornerShape(15.dp), Faint)
+            ResetButton(Modifier.size(112.dp, 30.dp)) { scope.launch { pad.tap(Pad.RESET, 350) } }
             PadButton("Start", Pad.START, pad::press, Modifier.size(70.dp, 30.dp), RoundedCornerShape(15.dp))
         }
     }

@@ -13,7 +13,7 @@ android {
         minSdk = 26
         targetSdk = 35
         versionCode = 37
-        versionName = "3.11.2 Pocket Possum"
+        versionName = "3.12.0 Rumble Raccoon"
     }
 
     buildTypes {

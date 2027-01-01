@@ -9,7 +9,7 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 | Current versions | |
 |---|---|
 | Bedroom Home (TV) | **2.4.3** (versionCode 52) |
-| TV Remote (phone) | **3.11.2 "Pocket Possum"** (versionCode 37) |
+| TV Remote (phone) | **3.12.0 "Rumble Raccoon"** (versionCode 37) |
 | PC control panel | **v4.2.2** |
 
 > Older entries were reconstructed from the project notes and the APKs built along the way, so very early
@@ -214,7 +214,10 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 
 ## TV Remote (phone app)
 
-### 3.11.2 "Pocket Possum" — 2027-01-01
+### 3.12.0 "Rumble Raccoon" — 2027-01-01
+- **Gamepad: new top.** Exit and Home on the left, the player in the middle, Menu, Continue and RetroArch on the right, and
+  the shoulder buttons in the corners below (L and R on the outside). Before, they ran into each other on most phones.
+- **Gamepad: "Hold to reset"** where Menu was. Restarts a Pokémon game (A + B + Start + Select) after holding it for 0.8 s.
 - **Shiny hunter: "Hunt log"** next to the Start button, with Share. Start hunting is always tappable and says what's missing.
 
 ### 3.11.1 "Pocket Possum" — 2027-01-01

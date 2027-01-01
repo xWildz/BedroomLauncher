@@ -146,6 +146,11 @@ fun GamepadScreen(tv: TvClient, onExit: () -> Unit) {
     val scope = rememberCoroutineScope()
     var buttons by remember { mutableIntStateOf(0) }
     var hat by remember { mutableIntStateOf(8) }
+    val hunt = rememberPadHunt(tv)
+    // Nothing may stay pressed when the hunter takes over, or when its panel covers the buttons.
+    LaunchedEffect(hunt.locked, hunt.open) {
+        if (hunt.locked || hunt.open) { buttons = 0; hat = 8; sender.releaseAll() }
+    }
 
     // Landscape + screen stays on while the gamepad is open; back to portrait after.
     DisposableEffect(Unit) {
@@ -174,6 +179,7 @@ fun GamepadScreen(tv: TvClient, onExit: () -> Unit) {
     }
 
     fun setButton(bit: Int, down: Boolean) {
+        if (hunt.locked && down) return
         val next = if (down) buttons or bit else buttons and bit.inv()
         if (next != buttons) {
             buttons = next
@@ -183,6 +189,7 @@ fun GamepadScreen(tv: TvClient, onExit: () -> Unit) {
     }
 
     fun setHat(h: Int) {
+        if (hunt.locked && h != 8) return
         if (h != hat) {
             if (h != 8) view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
             hat = h
@@ -210,6 +217,7 @@ fun GamepadScreen(tv: TvClient, onExit: () -> Unit) {
         val small = maxHeight < 340.dp
         val dpad = if (small) 170.dp else 210.dp
         val face = if (small) 58.dp else 70.dp
+        val faded = Modifier.alpha(if (hunt.locked) 0.3f else 1f)
 
         // Top: leave on the left, who you are in the middle, games on the right. Under it the shoulder buttons, in the corners.
         Column(Modifier.align(Alignment.TopCenter).fillMaxWidth()) {
@@ -262,6 +270,7 @@ fun GamepadScreen(tv: TvClient, onExit: () -> Unit) {
             onHat = ::setHat,
             modifier = Modifier
                 .align(Alignment.BottomStart)
+                .then(faded)
                 .systemGestureExclusion(),
         )
 
@@ -269,6 +278,7 @@ fun GamepadScreen(tv: TvClient, onExit: () -> Unit) {
         Box(
             Modifier
                 .align(Alignment.BottomEnd)
+                .then(faded)
                 .size(face * 3)
                 .systemGestureExclusion(),
         ) {
@@ -280,7 +290,7 @@ fun GamepadScreen(tv: TvClient, onExit: () -> Unit) {
 
         // Middle: Select, Start, and the game's reset (held, so a stray thumb can't throw away your progress)
         Column(
-            Modifier.align(Alignment.BottomCenter).padding(bottom = if (small) 30.dp else 52.dp),
+            Modifier.align(Alignment.BottomCenter).then(faded).padding(bottom = if (small) 6.dp else 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -290,6 +300,14 @@ fun GamepadScreen(tv: TvClient, onExit: () -> Unit) {
             Spacer(Modifier.height(14.dp))
             ResetButton(Modifier.size(150.dp, 36.dp), ::resetGame)
         }
+
+        // Between the shoulder buttons and Select/Start: the shiny hunter
+        HuntStrip(
+            hunt,
+            Modifier.align(Alignment.TopCenter).padding(top = 90.dp, bottom = if (small) 96.dp else 112.dp)
+                .width(maxWidth - dpad - face * 3 - 24.dp).fillMaxHeight(),
+        )
+        HuntPanel(hunt)
     }
 }
 

@@ -47,7 +47,7 @@ private val SGood = Color(0xFF5FD38D)
 private val SWarn = Color(0xFFFFB36B)
 private val SGold = Color(0xFFFFD27A)
 
-private enum class Kind(val label: String, val mode: String, val how: String) {
+internal enum class HuntKind(val label: String, val mode: String, val how: String) {
     STARTER("Starter", "RESET", "Save in the game right in front of the bag or the person giving it, facing it. It restarts the game and takes the Pokémon again until it's shiny."),
     LEGEND("Legendary", "RESET", "Save in the game right in front of it, facing it. It restarts the game and meets it again until it's shiny."),
     WILD("Wild", "WILD", "Stand in the middle of grass, away from trainers, with Infinite Repel off and a healthy, fast Pokémon in front. It walks back and forth and runs from everything that isn't shiny."),
@@ -67,7 +67,7 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var j by remember { mutableStateOf<JSONObject?>(null) }
     var ready by remember { mutableStateOf<JSONObject?>(null) }
-    var kind by remember { mutableStateOf(Kind.LEGEND) }
+    var kind by remember { mutableStateOf(HuntKind.LEGEND) }
     var ball by remember { mutableIntStateOf(0) }
     var turbo by remember { mutableStateOf(false) }
     var timed by remember { mutableStateOf(true) }
@@ -109,7 +109,7 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
     fun go() {
         busy = true; note = null
         scope.launch {
-            val r = ask("shinystart", "mode" to kind.mode, "ball" to (if (kind == Kind.STARTER) ball else 0).toString(), "turbo" to (if (turbo && kind != Kind.WATCH) "1" else "0"), "timed" to if (timed && kind.mode == "RESET") "1" else "0")
+            val r = ask("shinystart", "mode" to kind.mode, "ball" to (if (kind == HuntKind.STARTER) ball else 0).toString(), "turbo" to (if (turbo && kind != HuntKind.WATCH) "1" else "0"), "timed" to if (timed && kind.mode == "RESET") "1" else "0")
             if (r?.optBoolean("ok") == true) HuntService.start(ctx, local) else note = r?.optString("error") ?: "Can't reach the TV"
             ask("shiny")?.let { j = it }
             busy = false
@@ -226,9 +226,9 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
 
                     // ---- what to hunt
                     Panel {
-                        SegmentRow(Kind.values().map { it.label }, kind.ordinal) { kind = Kind.values()[it] }
+                        SegmentRow(HuntKind.values().map { it.label }, kind.ordinal) { kind = HuntKind.values()[it] }
                         Text(kind.how, color = Ui.Text, fontSize = 13.sp, modifier = Modifier.padding(top = 10.dp))
-                        if (kind == Kind.STARTER) {
+                        if (kind == HuntKind.STARTER) {
                             Text("Which ball in Birch's bag? For a gift from a person, leave it on Middle.", color = Ui.Sub, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
                             SegmentRow(listOf("Left", "Middle", "Right"), ball + 1) { ball = it - 1 }
                         }
@@ -237,13 +237,13 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
                                 Text("RNG timing", color = Ui.Text, fontSize = 14.sp)
                                 Text(
                                     "Looks ahead in the game's random numbers and presses A on a frame that gives a shiny. Minutes instead of days." +
-                                        if (kind == Kind.LEGEND) " Don't have a Pokémon with Synchronize or Cute Charm in front." else "",
+                                        if (kind == HuntKind.LEGEND) " Don't have a Pokémon with Synchronize or Cute Charm in front." else "",
                                     color = Ui.Sub, fontSize = 12.sp,
                                 )
                             }
                             Switch(timed, { timed = it })
                         }
-                        if (kind != Kind.WATCH) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                        if (kind != HuntKind.WATCH) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                             Column(Modifier.weight(1f)) {
                                 Text("Fast-forward", color = Ui.Text, fontSize = 14.sp)
                                 Text(if (local) "Hunts faster, uses more battery" else "If the TV can run the game faster than normal", color = Ui.Sub, fontSize = 12.sp)

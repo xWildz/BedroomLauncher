@@ -1,0 +1,17 @@
+
+com.bedroom.remote.PadTest:.
+com.bedroom.remote.PanelTest:.
+
+Time: 50.508
+
+OK (2 tests)
+
+
+
+com.bedroom.remote.PadTest:.
+
+Time: 25.701
+
+OK (1 test)
+
+

@@ -227,7 +227,7 @@ class TvClient(ctx: Context) {
     }
 
     /** Actions the TV takes a while over (shell commands, waking the screen). */
-    private val SLOW = setOf("storage", "cleancache", "bedtime", "frame", "lastgame", "continuegame", "rest", "wake", "night", "bedroomset")
+    private val SLOW = setOf("storage", "cleancache", "bedtime", "frame", "lastgame", "continuegame", "rest", "wake", "night", "bedroomset", "shinycheck", "shinysetup")
 
     /** Failed calls in a row. One slow reply isn't "offline"; two in a row is. */
     private var failures = 0

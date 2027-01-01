@@ -76,6 +76,12 @@
             android:exported="false"
             android:foregroundServiceType="connectedDevice" />
 
+        <!-- Counts along and buzzes while a shiny hunt runs on the TV. -->
+        <service
+            android:name=".HuntService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
+
         <!-- "Bedroom TV" Quick Settings tile: rest / wake the TV from the pull-down shade. -->
         <service
             android:name=".TvTileService"

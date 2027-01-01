@@ -12,8 +12,8 @@ android {
         applicationId = "com.bedroom.remote"
         minSdk = 26
         targetSdk = 35
-        versionCode = 33
-        versionName = "3.9.0 Homing Pigeon"
+        versionCode = 34
+        versionName = "3.10.0 Glittering Gecko"
     }
 
     buildTypes {

@@ -325,7 +325,7 @@ object RemoteActions {
         return runAction(ctx, action, uri)
     }
 
-    private val QUIET = setOf("status", "health", "speedhistory", "tvinfo", "cheatgames", "cheats", "apps", "nowplaying", "playtime", "lastgame", "bedroom", "photos", "backlight", "roms", "saves", "storage", "frame")
+    private val QUIET = setOf("status", "health", "speedhistory", "tvinfo", "cheatgames", "cheats", "apps", "nowplaying", "playtime", "lastgame", "bedroom", "photos", "backlight", "roms", "saves", "storage", "frame", "shiny", "shinycheck")
 
     private fun runAction(ctx: Context, action: String, uri: Uri): String = when (action) {
         "home" -> {
@@ -405,6 +405,15 @@ object RemoteActions {
         "cheatgames" -> RetroCheats.gamesJson(ctx)
         "cheats" -> RetroCheats.list(ctx, uri.getQueryParameter("path"))
         "cheatsave" -> RetroCheats.save(ctx, uri.getQueryParameter("path"), uri.getQueryParameter("data"))
+        "shiny" -> ShinyHunter.json(ctx)
+        "shinycheck" -> ShinyHunter.check(ctx)
+        "shinysetup" -> ShinyHunter.setup(ctx, uri.getQueryParameter("on") == "1")
+        "shinystart" -> ShinyHunter.start(
+            ctx, uri.getQueryParameter("mode"), uri.getQueryParameter("ball")?.toIntOrNull() ?: 0, uri.getQueryParameter("turbo") == "1",
+        )
+        "shinystop" -> ShinyHunter.stop(ctx)
+        "shinyreset" -> ShinyHunter.reset(ctx)
+        "shinycharm" -> ShinyHunter.charm(ctx, uri.getQueryParameter("on") == "1")
         "speedhistory" -> SpeedTest.json(ctx).toString()
         "tvinfo" -> TvInfo.json(ctx)
         "photos" -> PhotoStore.json(ctx)

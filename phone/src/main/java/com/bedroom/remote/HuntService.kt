@@ -1,0 +1,134 @@
+package com.bedroom.remote
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.wifi.WifiManager
+import android.os.Build
+import android.os.IBinder
+import android.os.PowerManager
+import android.util.Log
+import org.json.JSONObject
+import kotlin.concurrent.thread
+
+/**
+ * While a shiny hunt runs on the TV: shows the count in a notification, and buzzes when it ends (a shiny, or
+ * something the hunter needs help with), also with the phone locked. Stops by itself when the hunt is over.
+ */
+class HuntService : Service() {
+    companion object {
+        private const val CHANNEL = "shiny_hunt"
+        private const val ALARM = "shiny_found"
+        private const val ID = 21
+        private const val ALARM_ID = 22
+        private const val EVERY_MS = 6_000L
+        private const val GIVE_UP_MS = 30 * 60_000L
+
+        fun start(ctx: Context) {
+            try {
+                ctx.startForegroundService(Intent(ctx, HuntService::class.java))
+            } catch (e: Exception) {
+                Log.w("HuntService", "Couldn't start", e)
+            }
+        }
+
+        fun clearAlarm(ctx: Context) {
+            ctx.getSystemService(NotificationManager::class.java)?.cancel(ALARM_ID)
+        }
+    }
+
+    @Volatile private var going = false
+    private var wifi: WifiManager.WifiLock? = null
+    private var awake: PowerManager.WakeLock? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val nm = getSystemService(NotificationManager::class.java)
+        nm.createNotificationChannel(NotificationChannel(CHANNEL, "Shiny hunt running", NotificationManager.IMPORTANCE_LOW).apply { setShowBadge(false) })
+        nm.createNotificationChannel(
+            NotificationChannel(ALARM, "Shiny found", NotificationManager.IMPORTANCE_HIGH).apply {
+                enableVibration(true)
+                vibrationPattern = longArrayOf(0, 600, 200, 600, 200, 600, 200, 1200)
+            },
+        )
+        val n = progress("Hunting on the TV…")
+        try {
+            if (Build.VERSION.SDK_INT >= 29) startForeground(ID, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            else startForeground(ID, n)
+        } catch (e: Exception) {
+            Log.w("HuntService", "startForeground failed", e)
+            stopSelf()
+            return START_NOT_STICKY
+        }
+        if (!going) {
+            going = true
+            @Suppress("DEPRECATION")
+            wifi = getSystemService(WifiManager::class.java)?.createWifiLock(WifiManager.WIFI_MODE_FULL_HIGH_PERF, "BedroomRemote:hunt")
+                ?.apply { setReferenceCounted(false); acquire() }
+            // The phone's processor would sleep with the screen off, and the alarm would come late.
+            awake = getSystemService(PowerManager::class.java)?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "BedroomRemote:hunt")
+                ?.apply { setReferenceCounted(false); acquire(48 * 3_600_000L) }
+            thread(name = "hunt-watch") { follow(nm) }
+        }
+        return START_STICKY
+    }
+
+    private fun follow(nm: NotificationManager) {
+        var heard = System.currentTimeMillis()
+        var quiet = 0
+        while (going) {
+            val j = TvClient.callBlocking(this, "shiny")
+            if (j != null && j.optBoolean("ok")) {
+                heard = System.currentTimeMillis()
+                quiet = 0
+                if (!j.optBoolean("running")) {
+                    j.optJSONObject("end")?.let { alarm(nm, it, j) }
+                    break
+                }
+                nm.notify(ID, progress("${j.optInt("count")} checked" + j.optString("last").let { if (it.isBlank()) "" else " · last: $it" }))
+            } else {
+                if (++quiet == 10) nm.notify(ID, progress("Can't reach the TV right now. Still trying."))
+                if (System.currentTimeMillis() - heard > GIVE_UP_MS) break
+            }
+            try { Thread.sleep(EVERY_MS) } catch (e: InterruptedException) { break }
+        }
+        stopSelf()
+    }
+
+    private fun alarm(nm: NotificationManager, end: JSONObject, j: JSONObject) {
+        val title = when (end.optString("kind")) {
+            "shiny" -> "✨ ${end.optString("text")}"
+            "problem" -> "The shiny hunt stopped"
+            else -> return // you stopped it yourself
+        }
+        val text = if (end.optString("kind") == "shiny") "After ${j.optInt("count")} checked. It's waiting on the TV." else end.optString("text")
+        nm.notify(
+            ALARM_ID,
+            Notification.Builder(this, ALARM).setSmallIcon(R.drawable.ic_stat_tv).setContentTitle(title).setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text)).setContentIntent(open()).setAutoCancel(true)
+                .setCategory(Notification.CATEGORY_ALARM).build(),
+        )
+    }
+
+    private fun open() = PendingIntent.getActivity(
+        this, 21, Intent(this, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP),
+        PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+    )
+
+    private fun progress(text: String): Notification = Notification.Builder(this, CHANNEL)
+        .setSmallIcon(R.drawable.ic_stat_tv).setContentTitle("Shiny hunt").setContentText(text)
+        .setContentIntent(open()).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false).build()
+
+    override fun onDestroy() {
+        going = false
+        runCatching { wifi?.release() }
+        runCatching { awake?.release() }
+        super.onDestroy()
+    }
+}

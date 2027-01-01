@@ -8,8 +8,8 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 
 | Current versions | |
 |---|---|
-| Bedroom Home (TV) | **2.3.3** (versionCode 48) |
-| TV Remote (phone) | **3.9.0 "Homing Pigeon"** (versionCode 33) |
+| Bedroom Home (TV) | **2.4.0** (versionCode 49) |
+| TV Remote (phone) | **3.10.0 "Glittering Gecko"** (versionCode 34) |
 | PC control panel | **v4.2.2** |
 
 > Older entries were reconstructed from the project notes and the APKs built along the way, so very early
@@ -18,6 +18,15 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## Bedroom Home (TV app)
+
+### 2.4.0 — 2026-12-31
+- **Shiny hunter for Pokémon Super Emerald.** Reads the running game through RetroArch's network commands and uses the
+  game's own rule to tell whether a Pokémon is shiny. It never writes to the game. Three ways to hunt: restart the game
+  until a starter, gift or legendary is shiny; walk in grass and run from everything that isn't; or just watch while you
+  play. Stops, lets go of the buttons and sounds an alarm at a shiny. Also stops at trainers, low HP, or when it gets stuck.
+- Finds the game's data by what it looks like, so new releases of the hack shouldn't break it.
+- Tested with RetroArch 1.18 + mGBA on a PC and a stand-in cartridge (`tools/shiny-test`), not yet with the real game on
+  the TV.
 
 ### 2.3.3 — 2026-12-31
 - The pairing page links to the TV Remote download, and goes there instead of a Play Store error when the app isn't
@@ -190,6 +199,10 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## TV Remote (phone app)
+
+### 3.10.0 "Glittering Gecko" — 2026-12-31
+- **Games tab: Shiny hunter.** Pick starter, legendary, wild or "I play", see the count, time and chance so far, and get
+  a buzz when a shiny shows up, also with the phone locked. Needs Bedroom Home 2.4.0.
 
 ### 3.9.0 "Homing Pigeon" — 2026-12-31
 - **Updates itself from GitHub.** Looks for a new release when you open it, downloads it, and installs it a minute

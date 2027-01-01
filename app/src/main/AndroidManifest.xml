@@ -8,6 +8,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
+    <!-- Keeps the screensaver away while the shiny hunter plays. -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Invisible 2x2 dot that keeps the phone's live video updating on a still screen (only while watching). -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
     <!-- Wake-up alarm at an exact time. -->

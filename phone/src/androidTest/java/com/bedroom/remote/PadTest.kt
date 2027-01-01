@@ -58,7 +58,7 @@ class PadTest {
         rule.setContent { GamepadScreen(tv) {} }
         run(1500)
         val o1 = overlaps(listOf("✨ Shiny hunt")); shot("1idle")
-        rule.onNodeWithText("✨ Shiny hunt").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(1500); rule.onNodeWithText("Best for it").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); rule.onNodeWithText("1+").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(300); shot("2panel")
+        rule.onNodeWithText("✨ Shiny hunt").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(1500); rule.onNodeWithText("Best for it").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(400); rule.onNodeWithText("1+").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(300); shot("2panel")
         rule.onNodeWithText("Right ball").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); rule.onNodeWithText("Fast-forward").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(300)
         rule.onAllNodesWithText("Start").let { it[it.fetchSemanticsNodes().size - 1] }.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(500); shot("3confirm")
         rule.onNodeWithText("Yes, start").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(3000); shot("4running")

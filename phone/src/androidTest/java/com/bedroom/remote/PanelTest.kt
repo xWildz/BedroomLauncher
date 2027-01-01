@@ -26,7 +26,7 @@ class PanelTest {
         rule.onNodeWithText("Starter").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(300)
         rule.onNodeWithText("Pick…").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(800); shot("6pick")
         rule.onNodeWithText("Adamant  (+Atk, −Sp. Atk)").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(500)
-        rule.onNodeWithText("2+").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(300); rule.onRoot().performTouchInput { swipeUp(durationMillis = 300) }; run(500); shot("7tab")
+        rule.onNodeWithText("2+").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(300); rule.onAllNodes(isRoot()).let { it[it.fetchSemanticsNodes().size - 1] }.performTouchInput { swipeUp(durationMillis = 300) }; run(500); shot("7tab")
         running = true; run(5000); shot("8count")
     }
 }

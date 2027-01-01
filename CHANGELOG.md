@@ -8,8 +8,8 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 
 | Current versions | |
 |---|---|
-| Bedroom Home (TV) | **2.4.4** (versionCode 53) |
-| TV Remote (phone) | **3.12.1 "Rumble Raccoon"** (versionCode 38) |
+| Bedroom Home (TV) | **2.5.0** (versionCode 54) |
+| TV Remote (phone) | **3.13.0 "Lucky Lynx"** (versionCode 39) |
 | PC control panel | **v4.2.2** |
 
 > Older entries were reconstructed from the project notes and the APKs built along the way, so very early
@@ -18,6 +18,11 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## Bedroom Home (TV app)
+
+### 2.5.0 — 2027-01-01
+- **Shiny hunter: RNG timing** for starters, gifts and legendaries. It reads the game's random numbers, looks ahead for a
+  frame that gives a shiny, steps the game to it frame by frame and presses A there. Still never writes to the game. If the
+  timing doesn't work out somewhere, it goes back to normal hunting by itself.
 
 ### 2.4.4 — 2027-01-01
 - **Fixed: starter and legendary hunts didn't start on current RetroArch.** It ignores a reset until it's asked twice
@@ -218,6 +223,9 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## TV Remote (phone app)
+
+### 3.13.0 "Lucky Lynx" — 2027-01-01
+- **Shiny hunter: "RNG timing"** switch for starters and legendaries, on the TV (2.5.0 or newer) and on this phone.
 
 ### 3.12.1 "Rumble Raccoon" — 2027-01-01
 - **Fixed:** the same for shiny hunts on this phone.

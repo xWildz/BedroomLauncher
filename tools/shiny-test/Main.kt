@@ -12,9 +12,9 @@ fun main(a: Array<String>) {
     repeat(a[3].toInt()) {
         val said = HashMap<String, Int>(); var n = 0; var wrong = 0
         val deaf = object : GameButtons { override val name = "deaf"; override fun hold(mask: Int) {} }
-        // NORESET=1: a RetroArch that won't restart the game, to test the game's own A + B + Start + Select.
-        val mem = if (System.getenv("NORESET") == null) link else object : GameMemory by link { override fun command(cmd: String) { if (cmd != "RESET") link.command(cmd) } }
-        val h = ShinyHunt(mem, listOf(deaf, net), HuntPlan(HuntMode.valueOf(a[0]), a[1].toInt(), a[2] == "1"), { s -> if (said.merge(s, 1, Int::plus) == 1) println("   · $s") }, { m ->
+        // WITHOUT=RESET or WITHOUT=FRAMEADVANCE: a RetroArch that won't do that, to test what the hunter does instead.
+        val mem = if (System.getenv("WITHOUT") == null) link else object : GameMemory by link { override fun command(cmd: String) { if (cmd != System.getenv("WITHOUT")) link.command(cmd) } }
+        val h = ShinyHunt(mem, listOf(deaf, net), HuntPlan(HuntMode.valueOf(a[0]), a[1].toInt(), a[2] == "1", timed = System.getenv("TIMED") != null, rolls = System.getenv("TIMED")?.toInt() ?: 1), { s -> if (said.merge(s, 1, Int::plus) == 1) println("   · $s") }, { m ->
             n++; total++
             val real = link.read(truthAt, 60)!!.let { b -> MonData.u32(b, 48) } == 1
             if (real != m.shiny) { wrong++; println("   !! said ${m.shiny}, truth $real: $m") }
@@ -30,7 +30,7 @@ fun main(a: Array<String>) {
             repeat(40) { for (k in listOf(Gba.B, Gba.B, Gba.RIGHT, Gba.DOWN, Gba.A)) { net.hold(k); Thread.sleep(80); net.hold(0); Thread.sleep(80) }
                 if (link.read(truthAt, 60)!!.let { MonData.u32(it, 52) } >= truth()[0]) { Thread.sleep(1500); return@repeat } }
         } else {
-            link.command("RESET"); Thread.sleep(1500)
+            link.command("RESET"); Thread.sleep(300); link.command("RESET"); Thread.sleep(1500)
             val g = GameView(link); g.findMain()
             val map = a[6].toInt(16) or 1
             while (g.moment()?.screen != map) { net.hold(Gba.A); Thread.sleep(60); net.hold(0); Thread.sleep(60) }

@@ -14,12 +14,14 @@ class HuntLog(private val p: SharedPreferences) {
 
     val count get() = p.getInt("count", 0)
 
+    /** How often the game rolls for shiny per Pokémon. */
+    val rolls get() = if (p.getBoolean("charm", false)) 3 else 1
+
     private fun tally() = runCatching { JSONObject(p.getString("tally", "{}")!!) }.getOrDefault(JSONObject())
 
     /** What the phone's "Shiny hunter" screen shows. */
     fun json(running: Boolean, mode: HuntMode?, status: String): JSONObject {
         val n = count
-        val rolls = if (p.getBoolean("charm", false)) 3 else 1
         val each = 1 - (1 - MonData.SHINY_ODDS / 65536.0).pow(rolls)
         val tally = tally()
         val top = tally.keys().asSequence().map { it to tally.optInt(it) }.sortedByDescending { it.second }.take(8)

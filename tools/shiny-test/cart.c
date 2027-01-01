@@ -24,6 +24,7 @@ u32 iwJunk[37+SHIFT*5] = {1};
 struct Main gMain;
 u8 *gSave; u8 *gSaveOld;
 u32 rng[2];
+struct { u32 a,b,c,ctr; } gRng; // the game's own generator, as in pokeemerald-expansion
 u8 ewJunk[0x1234+SHIFT*0x40] EW;
 struct { char magic[8]; u32 met, shinyMet, moves, items, resets, balls[3], x, y, lastShiny, ran, lost, ranFromShiny; } truth EW;
 u8 partyCount[4] EW;
@@ -34,6 +35,11 @@ static const u8 off0[24]={0,0,0,0,0,0,1,1,2,3,2,3,1,1,2,3,2,3,1,1,2,3,2,3};
 #define MYOT 0x3A7F51C2u
 
 static u32 rnd(void){ u32 a=rng[0]*1664525u+1013904223u; rng[0]=a; a^=a>>15; a*=0x2c1b3c6d; a^=a>>12; return a; }
+static u32 R32(void){ u32 o=gRng.a+gRng.b+gRng.ctr; gRng.ctr++; gRng.a=gRng.b^(gRng.b>>9); gRng.b=gRng.c*9; gRng.c=o+((gRng.c<<21)|(gRng.c>>11)); return o; }
+static void seed(u32 s){ gRng.a=gRng.b=0; gRng.c=s; gRng.ctr=1; for(int i=0;i<16;i++)R32(); }
+#ifndef CHARM
+#define CHARM 0
+#endif
 static void copy(void*d,const void*s,u32 n){u8*a=d;const u8*b=s;while(n--)*a++=*b++;}
 static void zero(void*d,u32 n){u8*a=d;while(n--)*a++=0;}
 static u32 sv(u32 o,u32 p){ return (o>>16)^(o&0xffff)^(p>>16)^(p&0xffff); }
@@ -42,6 +48,10 @@ static void make(struct Mon*m,u32 species,const char*name,u32 lvl,u32 ot,int can
   zero(m,100); u32 p=rnd(); int want = canShine && (rnd()>>8)%ODDS==0;
   int mod = want && (rnd()&1);                       // half of the shinies come from the "extra roll" flag
   if(want&&!mod){ p&=0xffff; p|=((p^(ot>>16)^(ot&0xffff)^(rnd()&7))&0xffff)<<16; } else while(sv(ot,p)<8) p=rnd();
+#ifdef NATURAL
+  if(canShine){ // exactly like CreateBoxMon + ComputePlayerShinyOdds
+    p=R32(); u32 x=p; int rolls=CHARM; while(sv(ot,x)>=8&&rolls>0){x=R32();rolls--;} mod=(sv(ot,x)<8)!=(sv(ot,p)<8); R32(); }
+#endif
   m->pid=p; m->ot=ot;
   for(int i=0;i<10;i++) m->nick[i]=0xff;
   u32 n11=0xff,n12=0xff;
@@ -134,7 +144,7 @@ int main(void){
   DISPCNT=0;
   for(int i=0;i<37;i++) iwJunk[i]=0x08000101+i*8; // pointer-looking decoys
   u32 c = SRAM[0]|(SRAM[1]<<8); c++; SRAM[0]=c; SRAM[1]=c>>8;
-  rng[0]=c*0x9E3779B9u; for(int i=0;i<20;i++)rnd();
+  seed(c*77777u); rng[0]=c*0x9E3779B9u; for(int i=0;i<20;i++)rnd();
   zero(&gMain,sizeof gMain);
   { u32 keep=rng[0]; rng[0]=4242; for(int i=0;i<300;i++){ static struct Mon m EW; make(&m,1+i,"Boxed",50,MYOT,0); copy(box[i],&m,80);} for(u32 i=0;i<sizeof ewJunk;i+=4)*(u32*)(ewJunk+i)=rnd(); rng[0]=keep; }
   copy(truth.magic,"TRUTH!!",8); truth.resets=c;
@@ -142,7 +152,8 @@ int main(void){
   go(boot);
   for(;;){
     while(VCOUNT>=160); while(VCOUNT<160);
-    gMain.vc2++; gMain.vc1=rnd()&0xffff;
+    gMain.vc2++; gMain.vc1=rnd()&0xffff; R32();
+    if(gMain.cb2==field&&sub==0&&(rnd()>>9)%50==0) R32(); // people walking about
     u16 k=~KEYINPUT&0x3ff; gMain.newRaw=k&~gMain.raw; gMain.raw=k; gMain.newk=gMain.newRaw; gMain.held=k;
     if((k&(A|B|START|SEL))==(A|B|START|SEL)){ while((~KEYINPUT&0x3ff)==(A|B|START|SEL)); __asm__ volatile("mov r3,#0x80\n lsl r3,r3,#0x14\n bx r3":::"r3"); }
     gMain.cb2(); if(gSave){truth.x=POS[0];truth.y=POS[1];}

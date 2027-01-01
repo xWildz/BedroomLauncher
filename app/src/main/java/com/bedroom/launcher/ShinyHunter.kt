@@ -111,11 +111,11 @@ object ShinyHunter {
     // ---- start and stop
 
     @Synchronized
-    fun start(ctx: Context, mode: String?, ball: Int, turbo: Boolean): String {
+    fun start(ctx: Context, mode: String?, ball: Int, turbo: Boolean, timed: Boolean): String {
         if (hunt != null) return err("A hunt is already running")
         val m = HuntMode.values().firstOrNull { it.name == mode } ?: return err("Unknown kind of hunt")
         val app = ctx.applicationContext
-        val todo = HuntPlan(m, ball.coerceIn(-1, 1), turbo)
+        val todo = HuntPlan(m, ball.coerceIn(-1, 1), turbo, timed, log(app).rolls)
         val link = RetroLink(CMD_PORT)
         val pad = NetPad(PAD_PORT)
         var tick = System.nanoTime()

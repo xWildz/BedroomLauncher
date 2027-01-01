@@ -299,6 +299,31 @@ object MonData {
     fun u32(b: ByteArray, o: Int) = u16(b, o) or (u16(b, o + 2) shl 16)
 }
 
+/**
+ * The game's random number generator (SFC32, src/random.c). It moves on once per frame, and once for every number the game
+ * uses. [ctr] goes up by one each time, so it also tells how far along it is.
+ */
+class GameRandom(private var a: Int, private var b: Int, private var c: Int, ctr: Int) {
+    var ctr = ctr
+        private set
+
+    fun next(): Int {
+        val out = a + b + ctr
+        ctr++
+        a = b xor (b ushr 9)
+        b = c * 9
+        c = out + Integer.rotateLeft(c, 21)
+        return out
+    }
+
+    fun copy() = GameRandom(a, b, c, ctr)
+    fun same(o: GameRandom) = a == o.a && b == o.b && c == o.c && ctr == o.ctr
+
+    companion object {
+        fun at(m: ByteArray, o: Int) = GameRandom(MonData.u32(m, o), MonData.u32(m, o + 4), MonData.u32(m, o + 8), MonData.u32(m, o + 12))
+    }
+}
+
 data class Spot(val x: Int, val y: Int, val map: Int)
 
 /**
@@ -360,6 +385,26 @@ class GameView(private val mem: GameMemory) {
         val b = mem.read(main, 0x2A) ?: return null
         return Moment(MonData.u32(b, 4), MonData.u32(b, 0x24), MonData.u16(b, 0x28), MonData.u32(b, 0) != 0)
     }
+
+    private var random = 0
+
+    /** Finds the random number generator: the only 16 bytes that turn into their later selves by running it. */
+    fun findRandom(): Boolean {
+        if (random != 0) return true
+        val a = mem.read(Gba.IWRAM, Gba.IWRAM_SIZE) ?: return false
+        Thread.sleep(120)
+        val b = mem.read(Gba.IWRAM, Gba.IWRAM_SIZE) ?: return false
+        for (o in 0..Gba.IWRAM_SIZE - 16 step 4) {
+            val steps = MonData.u32(b, o + 12) - MonData.u32(a, o + 12)
+            if (steps !in 1..2000) continue
+            val x = GameRandom.at(a, o)
+            repeat(steps) { x.next() }
+            if (x.same(GameRandom.at(b, o))) { random = Gba.IWRAM + o; return true }
+        }
+        return false
+    }
+
+    fun random(): GameRandom? = if (random == 0) null else mem.read(random, 16)?.let { GameRandom.at(it, 0) }
 
     fun inBattle(): Boolean = main != 0 && (mem.read(main + 0x439, 1)?.get(0)?.toInt() ?: 0) and 2 != 0
 
@@ -460,7 +505,13 @@ class GameView(private val mem: GameMemory) {
 enum class HuntMode { WATCH, RESET, WILD }
 
 /** [ball]: which starter to take from the bag, -1 left, 0 middle (or "just press A"), 1 right. */
-data class HuntPlan(val mode: HuntMode, val ball: Int = 0, val turbo: Boolean = false)
+data class HuntPlan(
+    val mode: HuntMode, val ball: Int = 0, val turbo: Boolean = false,
+    /** For [HuntMode.RESET]: look ahead in the game's random numbers and press A on a frame that gives a shiny. */
+    val timed: Boolean = false,
+    /** Shiny rolls per Pokémon: 1, or 3 with the Shiny Charm. */
+    val rolls: Int = 1,
+)
 
 /**
  * How the hunt treats the device it runs on. [patienceMs]: how long the game may be away (RetroArch closed, in the
@@ -522,6 +573,7 @@ class ShinyHunt(
         q.end
     } finally {
         pad?.hold(0)
+        if (frozen) { mem.command("PAUSE_TOGGLE"); frozen = false }
         if (fast) mem.command("FAST_FORWARD")
     }
 
@@ -714,6 +766,7 @@ class ShinyHunt(
         var misses = 0
         var lost = 0
         if (plan.turbo) { say("Checking how fast the game can run…"); turboOn() }
+        if (plan.timed) timed()?.let { return it }
         while (true) {
             tries++
             say("Restarting the game…")
@@ -778,6 +831,8 @@ class ShinyHunt(
     /** The screens between power-on and the map, learned the first time. */
     private var bootScreens = emptySet<Int>()
     private var bootLog = emptyList<Int>()
+    private var loadingScreen = 0
+    private var loadingSince = 0L
 
     /**
      * From power-on through the title screen and CONTINUE, back to where the game was saved. False if an A press
@@ -786,13 +841,18 @@ class ShinyHunt(
     private fun loadSave(): Boolean {
         say("Loading your save…")
         val since = now()
+        loadingSince = 0
         val passed = LinkedHashSet<Int>()
         while (now() - since < 75_000) {
-            tap(Gba.A)
+            // The last screen before the map loads by itself. A press there would only land on the map.
+            val at = moment().screen
+            val lastOne = at == loadingScreen
+            if (lastOne && loadingSince == 0L) loadingSince = now()
+            if (!lastOne || now() - loadingSince > 5_000) tap(Gba.A)
             val next = now() + quick(random.nextLong(60, 300))
             do {
                 val m = moment()
-                if (m.screen == field && m.walking) { bootScreens = bootScreens + passed; return true }
+                if (m.screen == field && m.walking) { bootScreens = bootScreens + passed; loadingScreen = passed.lastOrNull() ?: 0; return true }
                 if (bootScreens.isNotEmpty() && m.screen !in bootScreens) {
                     pause(30) // some screens only last a frame or two
                     val again = moment().screen
@@ -845,6 +905,187 @@ class ShinyHunt(
             while (now() < next && moment().screen == field) pause(15)
             if (moment().screen == field) tap(Gba.A)
         }
+        return null
+    }
+
+    // ---- the same, but timed: press A on a frame that gives a shiny
+
+    /** The game is paused by us (frame by frame). */
+    private var frozen = false
+
+    /** Stops the game between two frames. False if RetroArch won't (RetroAchievements' hardcore mode, for one). */
+    private fun freeze(): Boolean {
+        moment() // not while RetroArch's menu is open
+        mem.command("FRAMEADVANCE")
+        frozen = true
+        var last = -1
+        var same = 0
+        val until = now() + 1_500
+        while (now() < until) {
+            pause(25)
+            val f = game.moment()?.frames ?: continue
+            if (f == last) { if (++same >= 3) return true } else { same = 0; last = f }
+        }
+        frozen = false
+        return false
+    }
+
+    /** Exactly one frame further. */
+    private fun oneFrame(): Boolean {
+        val before = game.moment()?.frames ?: return false
+        mem.command("FRAMEADVANCE")
+        val until = now() + 1_000
+        while (now() < until) {
+            val f = game.moment()?.frames
+            if (f != null && f != before) { game.moment(); return true } // the second look gives RetroArch time to see the next press as a new one
+        }
+        return false
+    }
+
+    private fun unfreeze() {
+        repeat(3) {
+            val before = game.moment()?.frames
+            mem.command("PAUSE_TOGGLE")
+            val until = now() + 600
+            while (now() < until) {
+                pause(25)
+                val f = game.moment()?.frames
+                if (f != null && f != before) { frozen = false; lastFrames = f; lastChange = now(); return }
+            }
+        }
+        frozen = false
+        waitForGame()
+    }
+
+    /** Presses A in the game's next frame. The generator as it was right before that, or null if the game wouldn't stop. */
+    private fun exactPress(): GameRandom? {
+        if (!frozen && !freeze()) return null
+        val at = game.random()
+        pad?.hold(Gba.A)
+        pause(70) // the press is waiting at RetroArch's door before the frame runs
+        val ok = at != null && oneFrame() && oneFrame()
+        unfreeze()
+        pause(maxOf(40, quick(70)))
+        pad?.hold(0)
+        return if (ok) at else null
+    }
+
+    private fun shinyNumber(pid: Int, ot: Int) = MonData.isShiny(pid, ot, false)
+
+    /**
+     * Waits for the next moment at which pressing A gives a shiny: the Pokémon's number is the one [offset] steps after the
+     * press. Leaves the game frozen on the frame before. False if something new appeared meanwhile ([look]) or it didn't work.
+     */
+    private fun aim(offset: Int, ot: Int, look: () -> Boolean): Boolean {
+        repeat(6) {
+            val from = game.random() ?: return false
+            val margin = (40 / pace).toInt() + 20
+            val run = from.copy()
+            val hits = BooleanArray(400_000)
+            for (i in hits.indices) hits[i] = shinyNumber(run.next(), ot)
+            val k = (margin until hits.size - offset - 3).firstOrNull { k -> (0 until plan.rolls).any { hits[k + offset + it] } } ?: return false
+            val target = from.ctr + k
+            say("Shiny frame found. Pressing A in about ${span((k / 60.0 * pace).toLong())}…")
+            var looked = now()
+            while (true) {
+                moment() // waits if the game is paused or in the background
+                val left = target - (game.random() ?: return false).ctr
+                if (left < margin / 2) break
+                if (now() - looked > 1_000) { looked = now(); if (look()) return false }
+                pause(((left - margin / 2) * 1000L / 60 * pace / 2).toLong().coerceIn(10, 1_000))
+            }
+            if (!freeze()) return false
+            while (true) {
+                val left = target - (game.random() ?: return false).ctr
+                if (left == 0) return true
+                if (left < 0) break // the game used an extra number just now: take the next shiny frame
+                if (!oneFrame()) return false
+            }
+            unfreeze()
+        }
+        return false
+    }
+
+    private fun span(s: Long) = if (s < 90) "$s s" else "${(s + 30) / 60} min"
+
+    private class Timed(val mon: Mon, val presses: List<GameRandom>, val aimed: Boolean)
+
+    /** One calm walk through the same button presses, a fixed time apart, with press number [which] on a shiny frame. */
+    private fun calmTry(which: Int, offset: Int, ot: Int?): Timed? {
+        say(if (which == 0) "Learning the timing…" else "Getting to the right moment…")
+        val strangers = if (game.knowsParty) emptySet() else game.everyone().orEmpty()
+        val had = party().map { it.pid }.toSet()
+        val old = enemies().map { it.pid }.toSet()
+        fun newOne(): Mon? = if (game.knowsParty) party().firstOrNull { it.pid !in had } ?: enemies().firstOrNull { it.pid !in old }
+            else if (moment().screen != field) game.newcomer(strangers) else enemies().firstOrNull { it.pid !in old }
+
+        val presses = ArrayList<GameRandom>()
+        var picked = plan.ball == 0
+        pause(quick(700))
+        while (presses.size < 40) {
+            val settled = now() + maxOf(700, quick(2_300))
+            while (now() < settled) {
+                newOne()?.let { return Timed(it, presses, false) }
+                pause(60)
+            }
+            if (!picked && moment().screen != field) {
+                tap(if (plan.ball < 0) Gba.LEFT else Gba.RIGHT)
+                picked = true
+                continue
+            }
+            var aimed = false
+            if (presses.size + 1 == which && ot != null) {
+                var found: Mon? = null
+                aimed = aim(offset, ot) { found = newOne(); found != null }
+                found?.let { return Timed(it, presses, false) }
+            }
+            presses += exactPress() ?: return null
+            if (aimed) {
+                val until = now() + 12_000
+                while (now() < until) { newOne()?.let { return Timed(it, presses, true) }; pause(60) }
+            }
+        }
+        return null
+    }
+
+    /**
+     * The first try learns which A press creates the Pokémon and how many random numbers later; from then on that press is
+     * made on a frame that gives a shiny. Null if the timing can't be worked out here: then it's hunting the normal way.
+     */
+    private fun timed(): HuntEnd? {
+        if (!game.findRandom()) { onLog("Timing: the random number generator wasn't found, hunting the normal way"); return null }
+        if (loadingScreen == 0) {
+            // One run through the title screen first, to know where to stop pressing A. Otherwise one lands on the map.
+            say("Learning the title screen…")
+            restart()
+            loadSave()
+        }
+        val votes = LinkedHashMap<Pair<Int, Int>, Int>()
+        var best: Pair<Int, Int>? = null
+        var ot: Int? = null
+        var odd = 0
+        var missed = 0
+        while (odd < 4 && missed < 10) {
+            tries++
+            say("Restarting the game…")
+            restart()
+            if (!loadSave()) { odd++; onLog("Timing: didn't get back to the map"); continue }
+            val t = calmTry(best?.first ?: 0, best?.second ?: 0, ot)
+            if (t == null) { odd++; onLog("Timing: no Pokémon appeared, or the game couldn't be stopped on a frame"); continue }
+            onChecked(t.mon)
+            ot = t.mon.otId
+            val press = t.presses.lastOrNull()?.copy()
+            val offset = press?.let { p -> (0 until 8_000).firstOrNull { p.next() == t.mon.pid } }
+            onLog("Timing try $tries: ${t.mon.name}, shiny=${t.mon.shiny}, aimed=${t.aimed}, press ${t.presses.size}, offset ${offset ?: "unknown"}${best?.let { " (expected press ${it.first}, offset ${it.second})" } ?: ""}")
+            if (t.mon.shiny) return HuntEnd.Shiny(t.mon)
+            if (t.aimed) missed++
+            if (offset == null) { odd++; continue }
+            val seen = t.presses.size to offset
+            votes[seen] = (votes.remove(seen) ?: 0) + 1 // removed and added again: the latest wins a tie
+            best = votes.entries.reduce { x, y -> if (y.value >= x.value) y else x }.key
+        }
+        onLog("Timing doesn't work out here, hunting the normal way")
+        say("Timing doesn't work here. Hunting the normal way…")
         return null
     }
 

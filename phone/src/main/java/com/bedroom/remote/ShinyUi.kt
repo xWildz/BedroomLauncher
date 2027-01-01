@@ -70,6 +70,7 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
     var kind by remember { mutableStateOf(Kind.LEGEND) }
     var ball by remember { mutableIntStateOf(0) }
     var turbo by remember { mutableStateOf(false) }
+    var timed by remember { mutableStateOf(true) }
     var note by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var askSaved by remember { mutableStateOf(false) }
@@ -108,7 +109,7 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
     fun go() {
         busy = true; note = null
         scope.launch {
-            val r = ask("shinystart", "mode" to kind.mode, "ball" to (if (kind == Kind.STARTER) ball else 0).toString(), "turbo" to if (turbo && kind != Kind.WATCH) "1" else "0")
+            val r = ask("shinystart", "mode" to kind.mode, "ball" to (if (kind == Kind.STARTER) ball else 0).toString(), "turbo" to (if (turbo && kind != Kind.WATCH) "1" else "0"), "timed" to if (timed && kind.mode == "RESET") "1" else "0")
             if (r?.optBoolean("ok") == true) HuntService.start(ctx, local) else note = r?.optString("error") ?: "Can't reach the TV"
             ask("shiny")?.let { j = it }
             busy = false
@@ -230,6 +231,17 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
                         if (kind == Kind.STARTER) {
                             Text("Which ball in Birch's bag? For a gift from a person, leave it on Middle.", color = Ui.Sub, fontSize = 12.sp, modifier = Modifier.padding(top = 10.dp, bottom = 6.dp))
                             SegmentRow(listOf("Left", "Middle", "Right"), ball + 1) { ball = it - 1 }
+                        }
+                        if (kind.mode == "RESET") Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
+                            Column(Modifier.weight(1f)) {
+                                Text("RNG timing", color = Ui.Text, fontSize = 14.sp)
+                                Text(
+                                    "Looks ahead in the game's random numbers and presses A on a frame that gives a shiny. Minutes instead of days." +
+                                        if (kind == Kind.LEGEND) " Don't have a Pokémon with Synchronize or Cute Charm in front." else "",
+                                    color = Ui.Sub, fontSize = 12.sp,
+                                )
+                            }
+                            Switch(timed, { timed = it })
                         }
                         if (kind != Kind.WATCH) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                             Column(Modifier.weight(1f)) {

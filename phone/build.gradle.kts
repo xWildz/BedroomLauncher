@@ -12,8 +12,8 @@ android {
         applicationId = "com.bedroom.remote"
         minSdk = 26
         targetSdk = 35
-        versionCode = 38
-        versionName = "3.12.1 Rumble Raccoon"
+        versionCode = 39
+        versionName = "3.13.0 Lucky Lynx"
     }
 
     buildTypes {

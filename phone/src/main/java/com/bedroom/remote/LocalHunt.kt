@@ -59,7 +59,7 @@ object LocalHunt {
     private fun start(ctx: Context, params: Map<String, String>): JSONObject {
         if (running) return err("A hunt is already running")
         val mode = HuntMode.values().firstOrNull { it.name == params["mode"] } ?: return err("Unknown kind of hunt")
-        plan = HuntPlan(mode, params["ball"]?.toIntOrNull()?.coerceIn(-1, 1) ?: 0, params["turbo"] == "1")
+        plan = HuntPlan(mode, params["ball"]?.toIntOrNull()?.coerceIn(-1, 1) ?: 0, params["turbo"] == "1", params["timed"] == "1", log(ctx).rolls)
         return JSONObject().put("ok", true) // HuntService calls run()
     }
 

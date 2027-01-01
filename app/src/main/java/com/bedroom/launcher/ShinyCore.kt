@@ -717,15 +717,7 @@ class ShinyHunt(
         while (true) {
             tries++
             say("Restarting the game…")
-            val before = moment().frames
-            mem.command("RESET")
-            val sent = now()
-            while (true) {
-                val m = moment()
-                if (m.frames < before || m.screen != field) break
-                if (now() - sent > 5_000) problem("RetroArch didn't restart the game.")
-                pause(50)
-            }
+            restart()
             if (!loadSave()) {
                 onLog("Try $tries: didn't get back to the map. Now on screen ${hex(moment().screen)}, passed ${bootLog.joinToString { hex(it) }}")
                 if (++lost >= 4) problem("I couldn't get back into the game after restarting it. Do you have an in-game save?")
@@ -743,6 +735,44 @@ class ShinyHunt(
             onChecked(mon)
             if (mon.shiny) return HuntEnd.Shiny(mon)
         }
+    }
+
+    private var resetsNeeded = 1
+
+    /**
+     * Restarts the game. RetroArch versions after 1.20 ignore a single reset ("Press again to reset", on by default) unless a
+     * second one follows within 3 seconds, so it's asked again until the game really restarts. If RetroArch won't, the
+     * game's own A + B + Start + Select does it.
+     */
+    private fun restart() {
+        val before = moment().frames
+        fun gone(ms: Long): Boolean {
+            val until = now() + ms
+            while (now() < until) {
+                // Straight from the game, not through moment(): it may stand still for a moment while it restarts.
+                val m = game.moment()
+                // Only the frame counter starting over proves it: the screen also changes when a battle begins.
+                if (m != null && m.frames < before) return true
+                pause(30)
+            }
+            return false
+        }
+        var asked = 0
+        while (asked < 6) {
+            asked++
+            mem.command("RESET")
+            // Once it's known that two are needed, don't wait for the first. They do have to be separate presses.
+            if (gone(if (asked < resetsNeeded) 120 else 500)) {
+                if (asked > resetsNeeded) { onLog("RetroArch restarts the game after $asked resets"); resetsNeeded = 2 }
+                return
+            }
+        }
+        onLog("RetroArch didn't restart the game, trying A + B + Start + Select")
+        moment() // waits if RetroArch's menu is open
+        pad?.hold(Gba.A or Gba.B or Gba.START or Gba.SELECT)
+        try { pause(300) } finally { pad?.hold(0) } // let go again, or it would keep restarting
+        if (gone(2_500)) return
+        problem("RetroArch didn't restart the game.")
     }
 
     /** The screens between power-on and the map, learned the first time. */

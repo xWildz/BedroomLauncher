@@ -12,7 +12,9 @@ fun main(a: Array<String>) {
     repeat(a[3].toInt()) {
         val said = HashMap<String, Int>(); var n = 0; var wrong = 0
         val deaf = object : GameButtons { override val name = "deaf"; override fun hold(mask: Int) {} }
-        val h = ShinyHunt(link, listOf(deaf, net), HuntPlan(HuntMode.valueOf(a[0]), a[1].toInt(), a[2] == "1"), { s -> if (said.merge(s, 1, Int::plus) == 1) println("   · $s") }, { m ->
+        // NORESET=1: a RetroArch that won't restart the game, to test the game's own A + B + Start + Select.
+        val mem = if (System.getenv("NORESET") == null) link else object : GameMemory by link { override fun command(cmd: String) { if (cmd != "RESET") link.command(cmd) } }
+        val h = ShinyHunt(mem, listOf(deaf, net), HuntPlan(HuntMode.valueOf(a[0]), a[1].toInt(), a[2] == "1"), { s -> if (said.merge(s, 1, Int::plus) == 1) println("   · $s") }, { m ->
             n++; total++
             val real = link.read(truthAt, 60)!!.let { b -> MonData.u32(b, 48) } == 1
             if (real != m.shiny) { wrong++; println("   !! said ${m.shiny}, truth $real: $m") }

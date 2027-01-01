@@ -144,6 +144,7 @@ int main(void){
     while(VCOUNT>=160); while(VCOUNT<160);
     gMain.vc2++; gMain.vc1=rnd()&0xffff;
     u16 k=~KEYINPUT&0x3ff; gMain.newRaw=k&~gMain.raw; gMain.raw=k; gMain.newk=gMain.newRaw; gMain.held=k;
+    if((k&(A|B|START|SEL))==(A|B|START|SEL)){ while((~KEYINPUT&0x3ff)==(A|B|START|SEL)); __asm__ volatile("mov r3,#0x80\n lsl r3,r3,#0x14\n bx r3":::"r3"); }
     gMain.cb2(); if(gSave){truth.x=POS[0];truth.y=POS[1];}
     BACKDROP = gMain.vc2;
   }

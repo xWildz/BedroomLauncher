@@ -8,8 +8,8 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 
 | Current versions | |
 |---|---|
-| Bedroom Home (TV) | **2.4.3** (versionCode 52) |
-| TV Remote (phone) | **3.12.0 "Rumble Raccoon"** (versionCode 37) |
+| Bedroom Home (TV) | **2.4.4** (versionCode 53) |
+| TV Remote (phone) | **3.12.1 "Rumble Raccoon"** (versionCode 38) |
 | PC control panel | **v4.2.2** |
 
 > Older entries were reconstructed from the project notes and the APKs built along the way, so very early
@@ -18,6 +18,11 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## Bedroom Home (TV app)
+
+### 2.4.4 — 2027-01-01
+- **Fixed: starter and legendary hunts didn't start on current RetroArch.** It ignores a reset until it's asked twice
+  ("Press again to reset"). The hunter now asks until the game really restarts, and otherwise uses the game's own
+  A + B + Start + Select. Tested on RetroArch 1.22.2 and 1.18.
 
 ### 2.4.3 — 2027-01-01
 - **Shiny hunter: a log** of every step (kept across hunts), and while it waits it says what for: no answer from RetroArch,
@@ -213,6 +218,9 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## TV Remote (phone app)
+
+### 3.12.1 "Rumble Raccoon" — 2027-01-01
+- **Fixed:** the same for shiny hunts on this phone.
 
 ### 3.12.0 "Rumble Raccoon" — 2027-01-01
 - **Gamepad: new top.** Exit and Home on the left, the player in the middle, Menu, Continue and RetroArch on the right, and

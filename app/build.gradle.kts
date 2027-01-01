@@ -13,8 +13,8 @@ android {
         minSdk = 24
         targetSdk = 35
         // Bump versionCode on EVERY build that goes to the TV.
-        versionCode = 52
-        versionName = "2.4.3"
+        versionCode = 53
+        versionName = "2.4.4"
     }
 
     buildTypes {

@@ -23,10 +23,10 @@ class PanelTest {
         val tv = TvClient(rule.activity)
         rule.setContent { ShinyDialog(tv) {} }
         run(1500)
-        rule.onNodeWithText("Starter").performScrollTo().performClick(); run(300)
-        rule.onNodeWithText("Pick…").performScrollTo().performClick(); run(800); shot("6pick")
-        rule.onNodeWithText("Adamant", substring = true).performScrollTo().performClick(); run(500)
-        rule.onNodeWithText("2+").performScrollTo().performClick(); run(300); rule.onNodeWithText("All 6").performScrollTo(); shot("7tab")
+        rule.onNodeWithText("Starter").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(300)
+        rule.onNodeWithText("Pick…").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(800); shot("6pick")
+        rule.onNodeWithText("Adamant  (+Atk, −Sp. Atk)").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(500)
+        rule.onNodeWithText("2+").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(300); rule.onRoot().performTouchInput { swipeUp(durationMillis = 300) }; run(500); shot("7tab")
         running = true; run(5000); shot("8count")
     }
 }

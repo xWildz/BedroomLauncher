@@ -58,10 +58,10 @@ class PadTest {
         rule.setContent { GamepadScreen(tv) {} }
         run(1500)
         val o1 = overlaps(listOf("✨ Shiny hunt")); shot("1idle")
-        rule.onNodeWithText("✨ Shiny hunt").performClick(); run(1500); rule.onNodeWithText("Best for it").performScrollTo().performClick(); rule.onNodeWithText("1+").performScrollTo().performClick(); run(300); shot("2panel")
-        rule.onNodeWithText("Right ball").performScrollTo().performClick(); rule.onNodeWithText("Fast-forward").performClick(); run(300)
-        rule.onAllNodesWithText("Start").let { it[it.fetchSemanticsNodes().size - 1] }.performScrollTo().performClick(); run(500); shot("3confirm")
-        rule.onNodeWithText("Yes, start").performScrollTo().performClick(); run(3000); shot("4running")
+        rule.onNodeWithText("✨ Shiny hunt").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(1500); rule.onNodeWithText("Best for it").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); rule.onNodeWithText("1+").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(300); shot("2panel")
+        rule.onNodeWithText("Right ball").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); rule.onNodeWithText("Fast-forward").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(300)
+        rule.onAllNodesWithText("Start").let { it[it.fetchSemanticsNodes().size - 1] }.performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(500); shot("3confirm")
+        rule.onNodeWithText("Yes, start").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(3000); shot("4running")
         val o2 = overlaps(listOf("until the shiny frame", "Stop hunting")); val c1 = clock(); run(4000); val c2 = clock()
         got.clear()
         rule.onNodeWithText("A").performTouchInput { down(center) }; run(300); rule.onNodeWithText("A").performTouchInput { up() }
@@ -75,7 +75,7 @@ class PadTest {
         got.clear()
         rule.onNodeWithText("A").performTouchInput { down(center) }; run(300); rule.onNodeWithText("A").performTouchInput { up() }; run(300)
         val after = got.toSet()
-        rule.onNodeWithText("OK").performClick(); run(500)
+        rule.onNodeWithText("OK").performSemanticsAction(androidx.compose.ui.semantics.SemanticsActions.OnClick); run(500)
         val back = rule.onAllNodesWithText("✨ Shiny hunt").fetchSemanticsNodes().size
         log("$scr clock $c1 -> $c2 overlaps idle[$o1] running[$o2] shiny[$o3] locked=$whileLocked after=$after asked=$asked backToIdle=$back")
         sock.close()

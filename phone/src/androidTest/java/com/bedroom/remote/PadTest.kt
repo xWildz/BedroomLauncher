@@ -16,7 +16,7 @@ import java.net.DatagramSocket
 class PadTest {
     companion object {
         @JvmStatic @BeforeClass fun turn() {
-            InstrumentationRegistry.getInstrumentation().uiAutomation.setRotation(android.app.UiAutomation.ROTATION_FREEZE_90)
+            InstrumentationRegistry.getInstrumentation().uiAutomation.setRotation(if (InstrumentationRegistry.getArguments().getString("scr") == "small") android.app.UiAutomation.ROTATION_FREEZE_0 else android.app.UiAutomation.ROTATION_FREEZE_90)
             Thread.sleep(3000)
         }
     }

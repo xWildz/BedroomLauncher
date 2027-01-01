@@ -11,8 +11,8 @@ features use this TV's MStar chip service and may not work elsewhere.
 
 | Folder | What | Version |
 |---|---|---|
-| `app/` | **Bedroom Home**: the TV's home screen (Kotlin, Compose for TV), Android 7.0+ | **2.5.0** |
-| `phone/` | **TV Remote**: Android phone app (remote, gamepad, live view, games, bedroom settings, Share to TV), Android 8.0+ | **3.13.0 "Lucky Lynx"** |
+| `app/` | **Bedroom Home**: the TV's home screen (Kotlin, Compose for TV), Android 7.0+ | **2.6.0** |
+| `phone/` | **TV Remote**: Android phone app (remote, gamepad, live view, games, bedroom settings, Share to TV), Android 8.0+ | **3.14.0 "Jolly Jackal"** |
 | `tools/` | **TV Control Panel** and PC scripts (Windows, PowerShell) | panel **v4.2.2** |
 
 What changed in each version: [`CHANGELOG.md`](CHANGELOG.md).
@@ -35,6 +35,7 @@ Device notes (what was changed on the TV and how to undo it): `DEVICES.md`.
   RetroArch is open, other devices on the home network could use those too; the same screen turns them off again.
   *RNG timing* (starters, gifts, legendaries) reads the game's random number generator, learns in a try or two how many
   numbers pass between the last A press and the Pokémon, and then makes that press on a frame that gives a shiny.
+  With it you can also choose the nature and how many perfect IVs. The gamepad screen has the hunter too, with a countdown.
   It can also hunt in RetroArch **on the phone** (*On this phone*): there the same settings are switched on by hand, the
   screen lists them. The game has to stay on screen; the hunt waits while you're in another app.
 - **Share to TV:** on the phone, Share a YouTube/web link or a photo → *Bedroom TV*.

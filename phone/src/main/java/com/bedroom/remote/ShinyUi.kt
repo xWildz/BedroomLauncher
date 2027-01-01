@@ -36,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bedroom.launcher.HuntWish
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.json.JSONObject
@@ -71,6 +72,8 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
     var ball by remember { mutableIntStateOf(0) }
     var turbo by remember { mutableStateOf(false) }
     var timed by remember { mutableStateOf(true) }
+    val picks = remember { ctx.getSharedPreferences("padhunt", android.content.Context.MODE_PRIVATE) }
+    var wish by remember { mutableStateOf(picks.wish()) }
     var note by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var askSaved by remember { mutableStateOf(false) }
@@ -108,8 +111,10 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
 
     fun go() {
         busy = true; note = null
+        val w = if (timed && kind.mode == "RESET") wish else HuntWish()
+        if (!w.any && j?.has("shinyIn") == false) { note = OLD_TV; busy = false; return }
         scope.launch {
-            val r = ask("shinystart", "mode" to kind.mode, "ball" to (if (kind == HuntKind.STARTER) ball else 0).toString(), "turbo" to (if (turbo && kind != HuntKind.WATCH) "1" else "0"), "timed" to if (timed && kind.mode == "RESET") "1" else "0")
+            val r = ask("shinystart", *w.params(), "mode" to kind.mode, "ball" to (if (kind == HuntKind.STARTER) ball else 0).toString(), "turbo" to (if (turbo && kind != HuntKind.WATCH) "1" else "0"), "timed" to if (timed && kind.mode == "RESET") "1" else "0")
             if (r?.optBoolean("ok") == true) HuntService.start(ctx, local) else note = r?.optString("error") ?: "Can't reach the TV"
             ask("shiny")?.let { j = it }
             busy = false
@@ -163,6 +168,7 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
                     val shiny = end.optString("kind") == "shiny"
                     Panel {
                         Text(if (shiny) "✨ ${end.optString("text")}" else "The hunt stopped", color = if (shiny) SGold else SWarn, fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        if (shiny && end.has("quality")) Text("${end.optString("quality")}\n(HP/Atk/Def/Sp. Atk/Sp. Def/Speed)", color = Ui.Text, fontSize = 14.sp)
                         Text(
                             if (shiny) "It's waiting ${if (local) "in RetroArch" else "on the TV"}. I've let go of the controls. Catch it, then save in the game." else end.optString("text"),
                             color = Ui.Text, fontSize = 14.sp,
@@ -174,6 +180,8 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
                 if (d != null) Panel {
                     Text("%,d checked".format(d.optInt("count")), color = Ui.Text, fontSize = 30.sp, fontWeight = FontWeight.SemiBold)
                     Text("${span(d.optLong("secs"))} · 1 in %,d each · %.1f%% chance of a shiny by now".format(d.optInt("oneIn"), d.optDouble("chance")), color = Ui.Sub, fontSize = 13.sp)
+                    if (counting(d)) HuntCountdown(d, 52.sp, Modifier.fillMaxWidth().padding(vertical = 10.dp))
+                    if (running && d.optString("note").isNotBlank()) Text(d.optString("note"), color = Ui.Text, fontSize = 13.sp, modifier = Modifier.padding(top = 6.dp))
                     if (running) Text(d.optString("status"), color = SGood, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
                     if (running && local) Text("Go back to RetroArch now. The hunt only runs while the game is on screen, and waits when you leave it. Stop is also in the notification.", color = SGold, fontSize = 14.sp, modifier = Modifier.padding(top = 6.dp))
                     val t = d.optJSONArray("tally")
@@ -243,6 +251,9 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
                             }
                             Switch(timed, { timed = it })
                         }
+                        if (timed && kind.mode == "RESET") Box(Modifier.padding(top = 10.dp)) {
+                            WishPicker(wish, kind == HuntKind.LEGEND, d?.optBoolean("charm") == true) { wish = it; picks.keep(it) }
+                        }
                         if (kind != HuntKind.WATCH) Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(top = 8.dp)) {
                             Column(Modifier.weight(1f)) {
                                 Text("Fast-forward", color = Ui.Text, fontSize = 14.sp)
@@ -259,6 +270,7 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
                     val day = SimpleDateFormat("MMM d, h:mm a", Locale.getDefault())
                     for (i in found.length() - 1 downTo 0) found.getJSONObject(i).let {
                         Text("✨ ${it.optString("name")} · after ${it.optInt("count")} · ${day.format(Date(it.optLong("at")))}", color = SGold, fontSize = 13.sp)
+                        if (it.has("quality")) Text(it.optString("quality"), color = Ui.Sub, fontSize = 12.sp, modifier = Modifier.padding(bottom = 4.dp))
                     }
                 }
                 if (!local && !running && ready?.optString("state") in setOf("ready", "open")) TextButton(onClick = {

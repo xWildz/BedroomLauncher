@@ -7,6 +7,7 @@ import com.bedroom.launcher.HuntLog
 import com.bedroom.launcher.HuntMode
 import com.bedroom.launcher.HuntPlace
 import com.bedroom.launcher.HuntPlan
+import com.bedroom.launcher.HuntWish
 import com.bedroom.launcher.HuntTrace
 import com.bedroom.launcher.NetPad
 import com.bedroom.launcher.RetroLink
@@ -53,13 +54,16 @@ object LocalHunt {
 
     private fun err(s: String) = JSONObject().put("ok", false).put("error", s)
 
-    fun json(ctx: Context): JSONObject = log(ctx).json(running, plan?.mode, status)
+    fun json(ctx: Context): JSONObject = hunt.let { log(ctx).json(it != null, plan?.mode, status, it) }
 
     @Synchronized
     private fun start(ctx: Context, params: Map<String, String>): JSONObject {
         if (running) return err("A hunt is already running")
         val mode = HuntMode.values().firstOrNull { it.name == params["mode"] } ?: return err("Unknown kind of hunt")
-        plan = HuntPlan(mode, params["ball"]?.toIntOrNull()?.coerceIn(-1, 1) ?: 0, params["turbo"] == "1", params["timed"] == "1", log(ctx).rolls)
+        val wish = HuntWish.of(params["nature"], params["ivs"])
+        plan = HuntPlan(
+            mode, params["ball"]?.toIntOrNull()?.coerceIn(-1, 1) ?: 0, params["turbo"] == "1", params["timed"] == "1" || !wish.any, log(ctx).rolls, wish,
+        )
         return JSONObject().put("ok", true) // HuntService calls run()
     }
 

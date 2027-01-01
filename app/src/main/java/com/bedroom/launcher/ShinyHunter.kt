@@ -33,7 +33,7 @@ object ShinyHunter {
 
     // ---- what the phone shows
 
-    fun json(ctx: Context): String = log(ctx).json(hunt != null, plan?.mode, status).toString()
+    fun json(ctx: Context): String = hunt.let { log(ctx).json(it != null, plan?.mode, status, it) }.toString()
 
     // ---- RetroArch's settings
 
@@ -111,11 +111,11 @@ object ShinyHunter {
     // ---- start and stop
 
     @Synchronized
-    fun start(ctx: Context, mode: String?, ball: Int, turbo: Boolean, timed: Boolean): String {
+    fun start(ctx: Context, mode: String?, ball: Int, turbo: Boolean, timed: Boolean, wish: HuntWish): String {
         if (hunt != null) return err("A hunt is already running")
         val m = HuntMode.values().firstOrNull { it.name == mode } ?: return err("Unknown kind of hunt")
         val app = ctx.applicationContext
-        val todo = HuntPlan(m, ball.coerceIn(-1, 1), turbo, timed, log(app).rolls)
+        val todo = HuntPlan(m, ball.coerceIn(-1, 1), turbo, timed || !wish.any, log(app).rolls, wish)
         val link = RetroLink(CMD_PORT)
         val pad = NetPad(PAD_PORT)
         var tick = System.nanoTime()

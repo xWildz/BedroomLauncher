@@ -12,5 +12,6 @@ b wild    -DSCENE=2 -DSHIFT=1
 b walls   -DSCENE=2 -DSHIFT=7 -DWALLS
 b endurance -DSCENE=2 -DSHIFT=5 -DODDS=1000000 -DTRAINER=50
 b timed-starter -DSCENE=1 -DSHIFT=4 -DNATURAL
-b timed-legend  -DSCENE=0 -DSHIFT=2 -DNATURAL
+b timed-legend  -DSCENE=0 -DSHIFT=2 -DNATURAL -DSURE=3
+b timed-gift    -DSCENE=0 -DSHIFT=3 -DNATURAL -DSIX
 b timed-charm   -DSCENE=0 -DSHIFT=6 -DNATURAL -DCHARM=2

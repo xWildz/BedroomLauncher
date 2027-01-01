@@ -44,13 +44,27 @@ static void copy(void*d,const void*s,u32 n){u8*a=d;const u8*b=s;while(n--)*a++=*
 static void zero(void*d,u32 n){u8*a=d;while(n--)*a++=0;}
 static u32 sv(u32 o,u32 p){ return (o>>16)^(o&0xffff)^(p>>16)^(p&0xffff); }
 
+#ifndef SURE
+#define SURE 0
+#endif
+static u32 rollIvs(void){ // SetBoxMonIVs (one number for all six), or ResolveIVs (-DSIX: one each); SURE = perfectIVCount
+  u32 iv[6], left[6]; for(int i=0;i<6;i++) left[i]=i;
+#ifdef SIX
+  for(int i=0;i<6;i++) iv[i]=(R32()>>16)%32;
+#else
+  u32 v=R32(); iv[0]=v&31; iv[1]=(v>>5)&31; iv[2]=(v>>10)&31; v>>=16; iv[3]=v&31; iv[4]=(v>>5)&31; iv[5]=(v>>10)&31;
+#endif
+  for(int i=0;i<SURE;i++){ u32 k=(R32()>>16)%(6-i); iv[left[k]]=31; for(int j=k;j<5;j++) left[j]=left[j+1]; }
+  u32 w=0; for(int i=5;i>=0;i--) w=(w<<5)|iv[i]; return w;
+}
+static const u8 off3[24]={3,2,3,2,1,1,3,2,3,2,1,1,3,2,3,2,1,1,0,0,0,0,0,0};
 static void make(struct Mon*m,u32 species,const char*name,u32 lvl,u32 ot,int canShine){
-  zero(m,100); u32 p=rnd(); int want = canShine && (rnd()>>8)%ODDS==0;
+  zero(m,100); u32 iv=rnd()&0x3fffffff; u32 p=rnd(); int want = canShine && (rnd()>>8)%ODDS==0;
   int mod = want && (rnd()&1);                       // half of the shinies come from the "extra roll" flag
   if(want&&!mod){ p&=0xffff; p|=((p^(ot>>16)^(ot&0xffff)^(rnd()&7))&0xffff)<<16; } else while(sv(ot,p)<8) p=rnd();
 #ifdef NATURAL
   if(canShine){ // exactly like CreateBoxMon + ComputePlayerShinyOdds
-    p=R32(); u32 x=p; int rolls=CHARM; while(sv(ot,x)>=8&&rolls>0){x=R32();rolls--;} mod=(sv(ot,x)<8)!=(sv(ot,p)<8); R32(); }
+    p=R32(); u32 x=p; int rolls=CHARM; while(sv(ot,x)>=8&&rolls>0){x=R32();rolls--;} mod=(sv(ot,x)<8)!=(sv(ot,p)<8); iv=rollIvs(); }
 #endif
   m->pid=p; m->ot=ot;
   for(int i=0;i<10;i++) m->nick[i]=0xff;
@@ -59,6 +73,7 @@ static void make(struct Mon*m,u32 species,const char*name,u32 lvl,u32 ot,int can
   m->flags=2; m->level=lvl; m->maxhp=20+lvl*2; m->hp=m->maxhp; m->hpl = mod?0x4000:0;
   u32 s[12]; for(int i=0;i<12;i++) s[i]=rnd();
   u32 g=off0[p%24]*3; s[g]=species|(5u<<11); s[g+1]=12345|(n11<<21); s[g+2]=(s[g+2]&0xffff)|((4|(n12<<6))<<16);
+  s[off3[p%24]*3+1]=iv;
   u32 sum=0; for(int i=0;i<12;i++){ sum+=s[i]+(s[i]>>16); m->sec[i]=s[i]^p^ot; } m->sum=sum;
 }
 static int isShiny(struct Mon*m){ return (sv(m->ot,m->pid)<8) != ((m->hpl>>14)&1); }

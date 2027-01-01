@@ -20,7 +20,7 @@ class HuntLog(private val p: SharedPreferences) {
     private fun tally() = runCatching { JSONObject(p.getString("tally", "{}")!!) }.getOrDefault(JSONObject())
 
     /** What the phone's "Shiny hunter" screen shows. */
-    fun json(running: Boolean, mode: HuntMode?, status: String): JSONObject {
+    fun json(running: Boolean, mode: HuntMode?, status: String, hunt: ShinyHunt? = null): JSONObject {
         val n = count
         val each = 1 - (1 - MonData.SHINY_ODDS / 65536.0).pow(rolls)
         val tally = tally()
@@ -29,6 +29,8 @@ class HuntLog(private val p: SharedPreferences) {
             .put("running", running)
             .put("mode", mode?.name ?: p.getString("mode", "WATCH"))
             .put("status", status)
+            .put("note", hunt?.note ?: "")
+            .put("shinyIn", hunt?.countdown() ?: -1) // milliseconds until A is pressed on the shiny frame
             .put("count", n)
             .put("secs", p.getLong("ms", 0) / 1000)
             .put("charm", rolls > 1)
@@ -56,9 +58,9 @@ class HuntLog(private val p: SharedPreferences) {
         when (end) {
             is HuntEnd.Shiny -> {
                 val name = end.mon.name
-                out.put("kind", "shiny").put("text", "SHINY $name (Lv. ${end.mon.level})!").put("name", name)
+                out.put("kind", "shiny").put("text", "SHINY $name (Lv. ${end.mon.level})!").put("name", name).put("quality", end.mon.quality)
                 val found = JSONArray(p.getString("found", "[]"))
-                    .put(JSONObject().put("name", name).put("at", System.currentTimeMillis()).put("count", count))
+                    .put(JSONObject().put("name", name).put("at", System.currentTimeMillis()).put("count", count).put("quality", end.mon.quality))
                 while (found.length() > 50) found.remove(0)
                 e.putString("found", found.toString())
             }

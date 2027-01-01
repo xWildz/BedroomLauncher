@@ -12,8 +12,8 @@ android {
         applicationId = "com.bedroom.remote"
         minSdk = 26
         targetSdk = 35
-        versionCode = 39
-        versionName = "3.13.0 Lucky Lynx"
+        versionCode = 40
+        versionName = "3.14.0 Jolly Jackal"
     }
 
     buildTypes {
@@ -43,7 +43,7 @@ android {
 
 // The shiny hunter is the same on the TV and the phone: take it from the TV app, so there's only one copy to fix.
 val shinyCode = tasks.register<Copy>("shinyCode") {
-    from("../app/src/main/java/com/bedroom/launcher") { include("ShinyCore.kt", "ShinyLog.kt") }
+    from("../app/src/main/java/com/bedroom/launcher") { include("ShinyCore.kt", "ShinyLog.kt", "ShinyWish.kt") }
     into(layout.buildDirectory.dir("generated/shiny/com/bedroom/launcher"))
 }
 android.sourceSets["main"].java.srcDir(layout.buildDirectory.dir("generated/shiny"))

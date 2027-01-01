@@ -107,7 +107,7 @@ class HuntService : Service() {
                     j.optJSONObject("end")?.let { alarm(nm, it, j) }
                     break
                 }
-                nm.notify(ID, progress("${j.optInt("count")} checked" + j.optString("last").let { if (it.isBlank()) "" else " · last: $it" }))
+                nm.notify(ID, progress("${j.optInt("count")} checked" + j.optString("last").let { if (it.isBlank()) "" else " · last: $it" }, due = j.optLong("shinyIn", -1).let { if (it < 0) 0 else System.currentTimeMillis() + it }))
             } else {
                 if (++quiet == 10) nm.notify(ID, progress("Can't reach the TV right now. Still trying."))
                 if (System.currentTimeMillis() - heard > GIVE_UP_MS) break
@@ -121,12 +121,15 @@ class HuntService : Service() {
     private fun huntHere(nm: NotificationManager) {
         val ticker = thread(name = "hunt-count") {
             var shown = ""
+            var shownDue = 0L
             while (going && hunting) {
                 try { Thread.sleep(1500) } catch (e: InterruptedException) { break }
                 if (!LocalHunt.running) continue
                 val j = LocalHunt.json(this)
                 val text = "${j.optInt("count")} checked · ${j.optString("status")}"
-                if (text != shown) { shown = text; nm.notify(ID, progress(text, true)) }
+                val left = j.optLong("shinyIn", -1)
+                val due = if (left < 0) 0 else System.currentTimeMillis() + left
+                if (text != shown || Math.abs(due - shownDue) > 1_500) { shown = text; shownDue = due; nm.notify(ID, progress(text, true, due)) }
             }
         }
         Updater.busy.incrementAndGet() // updating the app would end the hunt
@@ -144,7 +147,7 @@ class HuntService : Service() {
             "problem" -> "The shiny hunt stopped"
             else -> return // you stopped it yourself
         }
-        val text = if (end.optString("kind") == "shiny") "After ${j.optInt("count")} checked. $where" else end.optString("text")
+        val text = if (end.optString("kind") == "shiny") "${end.optString("quality").let { if (it.isBlank()) "" else "$it. " }}After ${j.optInt("count")} checked. $where" else end.optString("text")
         nm.notify(
             ALARM_ID,
             Notification.Builder(this, ALARM).setSmallIcon(R.drawable.ic_stat_tv).setContentTitle(title).setContentText(text)
@@ -158,9 +161,11 @@ class HuntService : Service() {
         PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
     )
 
-    private fun progress(text: String, stop: Boolean = false): Notification = Notification.Builder(this, CHANNEL)
+    /** [due]: when A is pressed on the shiny frame; the notification counts down to it by itself. */
+    private fun progress(text: String, stop: Boolean = false, due: Long = 0): Notification = Notification.Builder(this, CHANNEL)
         .setSmallIcon(R.drawable.ic_stat_tv).setContentTitle("Shiny hunt").setContentText(text)
-        .setContentIntent(open()).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(false)
+        .setContentIntent(open()).setOngoing(true).setOnlyAlertOnce(true).setShowWhen(due > 0)
+        .apply { if (due > 0) setWhen(due).setUsesChronometer(true).setChronometerCountDown(true) }
         .apply {
             if (!stop) return@apply
             val pi = PendingIntent.getService(this@HuntService, 23, Intent(this@HuntService, HuntService::class.java).setAction(STOP), PendingIntent.FLAG_IMMUTABLE)

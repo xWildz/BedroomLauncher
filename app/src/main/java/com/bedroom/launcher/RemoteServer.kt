@@ -411,7 +411,7 @@ object RemoteActions {
         "shinysetup" -> ShinyHunter.setup(ctx, uri.getQueryParameter("on") == "1")
         "shinystart" -> ShinyHunter.start(
             ctx, uri.getQueryParameter("mode"), uri.getQueryParameter("ball")?.toIntOrNull() ?: 0, uri.getQueryParameter("turbo") == "1",
-            uri.getQueryParameter("timed") == "1",
+            uri.getQueryParameter("timed") == "1", HuntWish.of(uri.getQueryParameter("nature"), uri.getQueryParameter("ivs")),
         )
         "shinystop" -> ShinyHunter.stop(ctx)
         "shinyreset" -> ShinyHunter.reset(ctx)

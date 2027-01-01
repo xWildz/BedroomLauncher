@@ -224,7 +224,16 @@ class NetPad(private val padPort: Int = 55400) : GameButtons, AutoCloseable {
 data class Mon(
     val pid: Int, val otId: Int, val shiny: Boolean, val species: Int, val name: String,
     val level: Int, val hp: Int, val maxHp: Int, val egg: Boolean,
-)
+    /** HP, Attack, Defense, Speed, Sp. Atk, Sp. Def: the game's order. */
+    val ivs: List<Int> = List(6) { 0 }, val stats: List<Int> = List(6) { 0 },
+) {
+    val nature get() = Natures.of(pid)
+    val perfect get() = ivs.count { it == 31 }
+
+    /** "Jolly · 2 perfect IVs · 31/12/5/20/8/31", in the order the summary screen has them (Speed last). */
+    val quality: String get() = "${Natures.names[nature]} · $perfect perfect IV${if (perfect == 1) "" else "s"} · " +
+        listOf(0, 1, 2, 4, 5, 3).joinToString("/") { ivs[it].toString() }
+}
 
 object MonData {
     const val SIZE = 100
@@ -255,6 +264,7 @@ object MonData {
         val s = GROWTH_AT[Integer.remainderUnsigned(pid, 24)] * 3
         val species = w[s] and 0x7FF
         if (species == 0) return null
+        val bits = w[MISC_AT[Integer.remainderUnsigned(pid, 24)] * 3 + 1]
         val name = StringBuilder()
         val raw = ByteArray(12)
         b.copyInto(raw, 0, o + 8, o + 18)
@@ -264,6 +274,7 @@ object MonData {
         return Mon(
             pid, ot, isShiny(pid, ot, b[o + 31].toInt() and 0x40 != 0), species,
             name.toString().trim().ifEmpty { "No. $species" }, level, hp, maxHp, flags and 4 != 0,
+            List(6) { (bits ushr (5 * it)) and 31 }, List(6) { u16(b, o + 88 + 2 * it) },
         )
     }
 
@@ -276,6 +287,8 @@ object MonData {
     const val SHINY_ODDS = 8 // out of 65536 = 1 in 8192
 
     private val GROWTH_AT = intArrayOf(0, 0, 0, 0, 0, 0, 1, 1, 2, 3, 2, 3, 1, 1, 2, 3, 2, 3, 1, 1, 2, 3, 2, 3)
+
+    private val MISC_AT = intArrayOf(3, 2, 3, 2, 1, 1, 3, 2, 3, 2, 1, 1, 3, 2, 3, 2, 1, 1, 0, 0, 0, 0, 0, 0)
 
     private fun letter(c: Int): Char? = when (c) {
         0xFF -> null
@@ -317,6 +330,22 @@ class GameRandom(private var a: Int, private var b: Int, private var c: Int, ctr
     }
 
     fun copy() = GameRandom(a, b, c, ctr)
+
+    /** Where it started from at power-on (it runs backwards just as well). Null if that's too far back. */
+    fun seed(): Int? {
+        if (ctr !in 1..2_000_000) return null
+        var a = a; var b = b; var c = c
+        for (n in ctr - 1 downTo 1) {
+            val c0 = b * 954437177 // undoes * 9
+            var b0 = a
+            repeat(4) { b0 = a xor (b0 ushr 9) }
+            a = c - Integer.rotateLeft(c0, 21) - b0 - n
+            b = b0
+            c = c0
+        }
+        return a xor Integer.rotateLeft(b, 11) xor Integer.rotateLeft(c, 22)
+    }
+
     fun same(o: GameRandom) = a == o.a && b == o.b && c == o.c && ctr == o.ctr
 
     companion object {
@@ -511,6 +540,8 @@ data class HuntPlan(
     val timed: Boolean = false,
     /** Shiny rolls per Pokémon: 1, or 3 with the Shiny Charm. */
     val rolls: Int = 1,
+    /** With [timed]: which shiny to wait for. */
+    val wish: HuntWish = HuntWish(),
 )
 
 /**
@@ -551,6 +582,16 @@ class ShinyHunt(
 
     fun stop() { stop = true }
 
+    /** Something to know about this hunt besides what it's doing right now. */
+    @Volatile var note = ""
+        private set
+
+    private class Eta(val ms: Long, val at: Long)
+    @Volatile private var eta: Eta? = null
+
+    /** Milliseconds until A is pressed on the shiny frame. Null when it isn't counting down. Stands still while the game does. */
+    fun countdown(): Long? = eta?.let { maxOf(0, it.ms - minOf(now() - it.at, 2_500)) }
+
     private class Quit(val end: HuntEnd) : Exception()
     private fun problem(why: String): Nothing = throw Quit(HuntEnd.Problem(why))
 
@@ -573,6 +614,7 @@ class ShinyHunt(
         q.end
     } finally {
         pad?.hold(0)
+        eta = null
         if (frozen) { mem.command("PAUSE_TOGGLE"); frozen = false }
         if (fast) mem.command("FAST_FORWARD")
     }
@@ -970,62 +1012,95 @@ class ShinyHunt(
         return if (ok) at else null
     }
 
-    private fun shinyNumber(pid: Int, ot: Int) = MonData.isShiny(pid, ot, false)
+    /** Random numbers (= frames) per second, measured. */
+    private var rate = 60.0
+
+    private enum class Aim { READY, TOO_FAR, NO }
 
     /**
-     * Waits for the next moment at which pressing A gives a shiny: the Pokémon's number is the one [offset] steps after the
-     * press. Leaves the game frozen on the frame before. False if something new appeared meanwhile ([look]) or it didn't work.
+     * Waits for the next moment at which pressing A gives the shiny that's wanted: the Pokémon's number is the one [offset]
+     * steps after the press. READY leaves the game frozen on the frame before. TOO_FAR: none within [limit] frames. NO: something
+     * new appeared meanwhile ([look]) or it didn't work.
      */
-    private fun aim(offset: Int, ot: Int, look: () -> Boolean): Boolean {
+    private fun aim(ahead: Forecast, offset: Int, limit: Int, look: () -> Boolean): Aim = try {
+        aimed(ahead, offset, limit, look)
+    } finally {
+        eta = null
+    }
+
+    private fun aimed(ahead: Forecast, offset: Int, limit: Int, look: () -> Boolean): Aim {
+        var step = 45.0 // milliseconds per frame when going frame by frame
         repeat(6) {
-            val from = game.random() ?: return false
+            val from = game.random() ?: return Aim.NO
             val margin = (40 / pace).toInt() + 20
-            val run = from.copy()
-            val hits = BooleanArray(400_000)
-            for (i in hits.indices) hits[i] = shinyNumber(run.next(), ot)
-            val k = (margin until hits.size - offset - 3).firstOrNull { k -> (0 until plan.rolls).any { hits[k + offset + it] } } ?: return false
+            val k = ahead.next(from, offset, margin, maxOf(limit, margin + 1)) ?: return Aim.TOO_FAR
             val target = from.ctr + k
-            say("Shiny frame found. Pressing A in about ${span((k / 60.0 * pace).toLong())}…")
+            fun count(left: Int) {
+                val slow = minOf(left, margin / 2)
+                eta = Eta(((left - slow) * 1000 / rate + slow * step).toLong(), now())
+            }
+            count(k)
+            say("Shiny frame found. Pressing A in about ${span((k / rate).toLong())}…")
             var looked = now()
+            var markCtr = from.ctr
+            var markAt = now()
             while (true) {
                 moment() // waits if the game is paused or in the background
-                val left = target - (game.random() ?: return false).ctr
+                val at = (game.random() ?: return Aim.NO).ctr
+                val left = target - at
+                val passed = now() - markAt
+                if (passed >= 2_000) {
+                    val r = (at - markCtr) * 1000.0 / passed
+                    if (r > 20) rate = r // lower: it stood still for a moment
+                    markCtr = at; markAt = now()
+                }
+                count(left)
                 if (left < margin / 2) break
-                if (now() - looked > 1_000) { looked = now(); if (look()) return false }
+                if (now() - looked > 1_000) { looked = now(); if (look()) return Aim.NO }
                 pause(((left - margin / 2) * 1000L / 60 * pace / 2).toLong().coerceIn(10, 1_000))
             }
-            if (!freeze()) return false
+            if (!freeze()) return Aim.NO
             while (true) {
-                val left = target - (game.random() ?: return false).ctr
-                if (left == 0) return true
+                val left = target - (game.random() ?: return Aim.NO).ctr
+                if (left == 0) return Aim.READY
                 if (left < 0) break // the game used an extra number just now: take the next shiny frame
-                if (!oneFrame()) return false
+                count(left)
+                val t = now()
+                if (!oneFrame()) return Aim.NO
+                step = step * 0.7 + (now() - t) * 0.3
             }
             unfreeze()
         }
-        return false
+        return Aim.NO
     }
 
-    private fun span(s: Long) = if (s < 90) "$s s" else "${(s + 30) / 60} min"
+    private fun span(s: Long) = if (s < 90) "$s s" else if (s < 5_400) "${(s + 30) / 60} min" else "${(s + 1_800) / 3_600} h"
 
-    private class Timed(val mon: Mon, val presses: List<GameRandom>, val aimed: Boolean)
+    /** How a try ended: with [mon], or with [tooFar]: no good frame soon enough. */
+    private class Timed(val mon: Mon?, val presses: List<GameRandom>, val aimed: Boolean, val tooFar: Boolean = false)
 
     /** One calm walk through the same button presses, a fixed time apart, with press number [which] on a shiny frame. */
-    private fun calmTry(which: Int, offset: Int, ot: Int?): Timed? {
-        say(if (which == 0) "Learning the timing…" else "Getting to the right moment…")
+    private fun calmTry(which: Int, offset: Int, ahead: Forecast?, limit: () -> Int): Timed? {
+        say(if (ahead == null) "Learning the timing…" else "Getting to the right moment…")
         val strangers = if (game.knowsParty) emptySet() else game.everyone().orEmpty()
         val had = party().map { it.pid }.toSet()
         val old = enemies().map { it.pid }.toSet()
         fun newOne(): Mon? = if (game.knowsParty) party().firstOrNull { it.pid !in had } ?: enemies().firstOrNull { it.pid !in old }
             else if (moment().screen != field) game.newcomer(strangers) else enemies().firstOrNull { it.pid !in old }
 
+        /** Read again a moment later: the first look may have been before the game rolled its IVs. */
+        fun settled(mon: Mon): Mon {
+            pause(150)
+            return party().firstOrNull { it.pid == mon.pid } ?: enemies().firstOrNull { it.pid == mon.pid } ?: mon
+        }
+
         val presses = ArrayList<GameRandom>()
         var picked = plan.ball == 0
         pause(quick(700))
         while (presses.size < 40) {
-            val settled = now() + maxOf(700, quick(2_300))
-            while (now() < settled) {
-                newOne()?.let { return Timed(it, presses, false) }
+            val wait = now() + maxOf(700, quick(2_300))
+            while (now() < wait) {
+                newOne()?.let { return Timed(settled(it), presses, false) }
                 pause(60)
             }
             if (!picked && moment().screen != field) {
@@ -1034,15 +1109,17 @@ class ShinyHunt(
                 continue
             }
             var aimed = false
-            if (presses.size + 1 == which && ot != null) {
+            if (presses.size + 1 == which && ahead != null) {
                 var found: Mon? = null
-                aimed = aim(offset, ot) { found = newOne(); found != null }
-                found?.let { return Timed(it, presses, false) }
+                val how = aim(ahead, offset, limit()) { found = newOne(); found != null }
+                found?.let { return Timed(settled(it), presses, false) }
+                if (how == Aim.TOO_FAR) return Timed(null, presses, false, tooFar = true)
+                aimed = how == Aim.READY
             }
             presses += exactPress() ?: return null
             if (aimed) {
                 val until = now() + 12_000
-                while (now() < until) { newOne()?.let { return Timed(it, presses, true) }; pause(60) }
+                while (now() < until) { newOne()?.let { return Timed(settled(it), presses, true) }; pause(60) }
             }
         }
         return null
@@ -1050,10 +1127,13 @@ class ShinyHunt(
 
     /**
      * The first try learns which A press creates the Pokémon and how many random numbers later; from then on that press is
-     * made on a frame that gives a shiny. Null if the timing can't be worked out here: then it's hunting the normal way.
+     * made on a frame that gives a shiny, with the nature and IVs that were asked for. If the next such frame is a long way
+     * off, restarting the game for a new set of random numbers is quicker than waiting for it ([HuntOdds.seconds]).
+     * Null if the timing can't be worked out here: then it's hunting the normal way.
      */
     private fun timed(): HuntEnd? {
-        if (!game.findRandom()) { onLog("Timing: the random number generator wasn't found, hunting the normal way"); return null }
+        val wish = plan.wish
+        if (!game.findRandom()) { onLog("Timing: the random number generator wasn't found, hunting the normal way"); return giveUp(wish) }
         if (loadingScreen == 0) {
             // One run through the title screen first, to know where to stop pressing A. Otherwise one lands on the map.
             say("Learning the title screen…")
@@ -1065,28 +1145,101 @@ class ShinyHunt(
         var ot: Int? = null
         var odd = 0
         var missed = 0
+        // What was asked for
+        var natures: Set<Int>? = null
+        var perfect = wish.perfect
+        var rolls = plan.rolls
+        var rule: IvRule? = null
+        var ruleTries = 0
+        // Restarting for better random numbers
+        var ahead: Forecast? = null
+        var worth = Int.MAX_VALUE / 4 // how many frames are worth waiting for
+        var restartSecs = 20.0
+        var toPress = 0 // random numbers between the map and the press
+        var early = true
+        var surprises = 0
+        var looks = 0
+        val seeds = HashMap<Int, Int>()
         while (odd < 4 && missed < 10) {
             tries++
-            say("Restarting the game…")
+            if (looks == 0) say("Restarting the game…")
+            val began = now()
             restart()
             if (!loadSave()) { odd++; onLog("Timing: didn't get back to the map"); continue }
-            val t = calmTry(best?.first ?: 0, best?.second ?: 0, ot)
+            val atMap = game.random()
+            if (ahead != null && atMap != null) {
+                restartSecs = restartSecs * 0.7 + ((now() - began) / 1000.0).coerceIn(3.0, 90.0) * 0.3
+                worth = worthWaiting(rolls, natures, perfect, rule, restartSecs)
+                atMap.seed()?.let { seed ->
+                    // Always the same random numbers after a restart: then there's nothing better to hope for.
+                    if (seeds.merge(seed, 1, Int::plus)!! >= 3) { if (worth < DEEP) onLog("Timing: the random numbers are the same after each restart"); worth = DEEP; early = false }
+                }
+                if (early && ahead.next(atMap, best!!.second, toPress, toPress + worth) == null) {
+                    looks++
+                    say("No good frame in the next ${span((worth / rate).toLong())}. Restarting for new random numbers ($looks)…")
+                    continue
+                }
+            }
+            val t = calmTry(best?.first ?: 0, best?.second ?: 0, ahead) { worth + (if (early) 15 * rate.toInt() else 0) }
             if (t == null) { odd++; onLog("Timing: no Pokémon appeared, or the game couldn't be stopped on a frame"); continue }
-            onChecked(t.mon)
-            ot = t.mon.otId
+            if (t.tooFar) {
+                looks++
+                if (early && ++surprises >= 3) { early = false; onLog("Timing: looking ahead on the map doesn't hold here") }
+                say("No good frame in the next ${span((worth / rate).toLong())}. Restarting for new random numbers ($looks)…")
+                continue
+            }
+            looks = 0
+            val mon = t.mon ?: continue
+            onChecked(mon)
+            ot = mon.otId
             val press = t.presses.lastOrNull()?.copy()
-            val offset = press?.let { p -> (0 until 8_000).firstOrNull { p.next() == t.mon.pid } }
-            onLog("Timing try $tries: ${t.mon.name}, shiny=${t.mon.shiny}, aimed=${t.aimed}, press ${t.presses.size}, offset ${offset ?: "unknown"}${best?.let { " (expected press ${it.first}, offset ${it.second})" } ?: ""}")
-            if (t.mon.shiny) return HuntEnd.Shiny(t.mon)
+            val offset = press?.let { p -> (0 until 8_000).firstOrNull { p.next() == mon.pid } }
+            onLog("Timing try $tries: ${mon.name}, shiny=${mon.shiny}, ${mon.quality}, aimed=${t.aimed}, press ${t.presses.size}, offset ${offset ?: "unknown"}${best?.let { " (expected press ${it.first}, offset ${it.second})" } ?: ""}")
+            if (mon.shiny) return HuntEnd.Shiny(mon)
             if (t.aimed) missed++
             if (offset == null) { odd++; continue }
             val seen = t.presses.size to offset
             votes[seen] = (votes.remove(seen) ?: 0) + 1 // removed and added again: the latest wins a tie
-            best = votes.entries.reduce { x, y -> if (y.value >= x.value) y else x }.key
+            // A press that slipped through from the title screen makes the count one too low, so the higher one is right.
+            best = votes.entries.reduce { x, y -> if (y.value > x.value || y.value == x.value && y.key.first >= x.key.first) y else x }.key
+            if (atMap != null) toPress = (t.presses.last().ctr - atMap.ctr).coerceIn(0, 100_000) + (5 * rate).toInt()
+
+            if (natures == null && wish.nature != HuntWish.ANY) {
+                natures = if (wish.nature == HuntWish.BEST) Natures.best(mon) else setOf(wish.nature)
+                if (wish.nature == HuntWish.BEST) note = "Best for ${mon.name}: ${natures.joinToString(" or ") { Natures.names[it] }}"
+            }
+            // [press] has just given the personality number: the IVs come from the ones after it.
+            val found = IvRule.find(press.copy(), mon.ivs)
+            if (found != null) {
+                // Two extra numbers in between are the Shiny Charm's two extra rolls, whatever the switch on the phone says.
+                rolls = if (found.gap >= 2) 3 else 1
+                rule = found.copy(gap = if (found.gap >= 2) found.gap - 2 else found.gap)
+                if (ruleTries == 0) onLog("IVs: $found, shiny rolls $rolls")
+            }
+            ruleTries++
+            if (perfect > 0 && rule == null) {
+                if (mon.perfect < 6 && ruleTries < 3) continue // once more: it's only learned from a normal press
+                if (mon.perfect < 6) note = "Its IVs can't be foreseen here, so any IVs will do."
+                onLog("IVs can't be foreseen: ${mon.ivs}")
+                perfect = 0
+            }
+            worth = worthWaiting(rolls, natures, perfect, rule, restartSecs)
+            // Before waiting for minutes, be sure it's the right press.
+            ahead = if (votes.getValue(best) < 2 && worth > 180 * rate && ruleTries < 6) null else Forecast(ot, rolls, natures, perfect, rule)
         }
         onLog("Timing doesn't work out here, hunting the normal way")
         say("Timing doesn't work here. Hunting the normal way…")
+        return giveUp(wish)
+    }
+
+    private fun giveUp(wish: HuntWish): HuntEnd? {
+        note = if (wish.any) "" else "RNG timing doesn't work here, so the nature and IVs can't be chosen. It stops at any shiny."
         return null
+    }
+
+    private fun worthWaiting(rolls: Int, natures: Set<Int>?, perfect: Int, rule: IvRule?, restartSecs: Double): Int {
+        val each = HuntOdds.perFrame(rolls, natures?.size ?: 25, perfect, rule?.sure ?: 0)
+        return (HuntOdds.seconds(each, restartSecs, rate) * rate).coerceAtMost(DEEP.toDouble()).toInt()
     }
 
     // ---- wild Pokémon: walk back and forth in the grass, run from the ones that aren't shiny
@@ -1240,5 +1393,11 @@ class ShinyHunt(
             if (now > 80) fast = true else { mem.command("FAST_FORWARD"); pause(200) }
         }
         pace = (60 / now).coerceIn(0.25, 1.0)
+        rate = now.coerceAtLeast(30.0)
+    }
+
+    private companion object {
+        /** As far as it ever looks ahead: about 4 days at normal speed. */
+        const val DEEP = 20_000_000
     }
 }

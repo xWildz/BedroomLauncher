@@ -38,6 +38,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.bedroom.launcher.HuntWish
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -46,9 +47,10 @@ import org.json.JSONObject
 private val HGood = Color(0xFF5FD38D)
 private val HWarn = Color(0xFFFFB36B)
 private val HGold = Color(0xFFFFD27A)
+internal const val OLD_TV = "For natures and IVs, update Bedroom Home on the TV first (2.6.0 or newer)."
 
 /** The TV's shiny hunter, as the gamepad screen sees it. The full screen with counter, log and set-up is ShinyUi.kt. */
-class PadHunt(private val ctx: Context, private val tv: TvClient, private val scope: CoroutineScope, private val prefs: SharedPreferences) {
+internal class PadHunt(private val ctx: Context, private val tv: TvClient, private val scope: CoroutineScope, private val prefs: SharedPreferences) {
     var state by mutableStateOf<JSONObject?>(null)
         private set
     var ready by mutableStateOf<JSONObject?>(null)
@@ -65,6 +67,8 @@ class PadHunt(private val ctx: Context, private val tv: TvClient, private val sc
     var ball by mutableIntStateOf(prefs.getInt("ball", 0))
     var timed by mutableStateOf(prefs.getBoolean("timed", true))
     var turbo by mutableStateOf(prefs.getBoolean("turbo", false))
+
+    var wish by mutableStateOf(prefs.wish())
 
     val what get() = HuntKind.values()[kind]
     val running get() = state?.optBoolean("running") == true
@@ -98,10 +102,13 @@ class PadHunt(private val ctx: Context, private val tv: TvClient, private val sc
         busy = true
         note = ""
         prefs.edit().putInt("kind", kind).putInt("ball", ball).putBoolean("timed", timed).putBoolean("turbo", turbo).apply()
+        prefs.keep(wish)
         val k = what
+        val w = if (timed && k.mode == "RESET") wish else HuntWish()
+        if (!w.any && state?.has("shinyIn") == false) { note = OLD_TV; busy = false; return }
         scope.launch {
             val r = tv.action(
-                "shinystart", "mode" to k.mode, "ball" to (if (k == HuntKind.STARTER) ball else 0).toString(),
+                "shinystart", *w.params(), "mode" to k.mode, "ball" to (if (k == HuntKind.STARTER) ball else 0).toString(),
                 "turbo" to (if (turbo && k != HuntKind.WATCH) "1" else "0"), "timed" to (if (timed && k.mode == "RESET") "1" else "0"),
             )
             if (r?.optBoolean("ok") == true) { HuntService.start(ctx); open = false } else note = r?.optString("error") ?: "Can't reach the TV"
@@ -117,7 +124,7 @@ class PadHunt(private val ctx: Context, private val tv: TvClient, private val sc
 }
 
 @Composable
-fun rememberPadHunt(tv: TvClient): PadHunt {
+internal fun rememberPadHunt(tv: TvClient): PadHunt {
     val ctx = LocalContext.current
     val scope = rememberCoroutineScope()
     val h = remember { PadHunt(ctx.applicationContext, tv, scope, ctx.getSharedPreferences("padhunt", Context.MODE_PRIVATE)) }
@@ -130,14 +137,15 @@ fun rememberPadHunt(tv: TvClient): PadHunt {
 
 /** In the middle of the gamepad: a button to start, the count and Stop while it hunts, and how it ended. */
 @Composable
-fun HuntStrip(h: PadHunt, modifier: Modifier = Modifier) {
+internal fun HuntStrip(h: PadHunt, modifier: Modifier = Modifier) {
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterVertically)) {
         val s = h.state
         val end = h.end
         when {
             h.running && s != null -> {
-                Text("%,d checked".format(s.optInt("count")), color = Ui.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                Text(s.optString("status"), color = HGood, fontSize = 12.sp, lineHeight = 15.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                if (counting(s)) HuntCountdown(s, 38.sp)
+                else Text("%,d checked".format(s.optInt("count")), color = Ui.Text, fontSize = 20.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                if (!counting(s)) Text(s.optString("status"), color = HGood, fontSize = 12.sp, lineHeight = 15.sp, textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 if (h.locked) Text("The pad is locked while it hunts", color = Ui.Sub, fontSize = 11.sp, maxLines = 1)
                 Pill("Stop hunting", HWarn, !h.busy) { h.stop() }
             }
@@ -148,6 +156,7 @@ fun HuntStrip(h: PadHunt, modifier: Modifier = Modifier) {
                     fontSize = if (shiny) 17.sp else 12.sp, lineHeight = if (shiny) 21.sp else 15.sp, fontWeight = if (shiny) FontWeight.SemiBold else FontWeight.Normal,
                     textAlign = TextAlign.Center, maxLines = 4, overflow = TextOverflow.Ellipsis,
                 )
+                if (shiny && end.has("quality")) Text(end.optString("quality"), color = Ui.Text, fontSize = 12.sp, lineHeight = 15.sp, textAlign = TextAlign.Center, maxLines = 2)
                 if (shiny) Text("The pad is yours again. Save in the game when you have it.", color = Ui.Sub, fontSize = 11.sp, textAlign = TextAlign.Center, maxLines = 2)
                 Pill("OK", Ui.Accent) { h.seen() }
             }
@@ -158,7 +167,7 @@ fun HuntStrip(h: PadHunt, modifier: Modifier = Modifier) {
 
 /** Over the whole gamepad: what to hunt, and how. */
 @Composable
-fun HuntPanel(h: PadHunt) {
+internal fun HuntPanel(h: PadHunt) {
     if (!h.open || h.running) return
     val quiet = remember { MutableInteractionSource() }
     Box(
@@ -167,7 +176,7 @@ fun HuntPanel(h: PadHunt) {
     ) {
         Column(
             Modifier.widthIn(max = 560.dp).fillMaxWidth().clip(RoundedCornerShape(20.dp)).background(Ui.Card).clickable(quiet, null) {}
-                .verticalScroll(rememberScrollState()).padding(14.dp),
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(9.dp),
         ) {
             val k = h.what
@@ -185,8 +194,12 @@ fun HuntPanel(h: PadHunt) {
                 return@Column
             }
             SegmentRow(HuntKind.values().map { it.label }, h.kind) { h.kind = it }
-            Text(k.how, color = Ui.Text, fontSize = 12.sp, lineHeight = 16.sp)
-            if (k == HuntKind.STARTER) SegmentRow(listOf("Left ball", "Middle", "Right ball"), h.ball + 1) { h.ball = it - 1 }
+            // Scrolls on a small phone; the buttons below always stay in reach.
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                if (k == HuntKind.STARTER) SegmentRow(listOf("Left ball", "Middle", "Right ball"), h.ball + 1) { h.ball = it - 1 }
+                if (h.timed && k.mode == "RESET") WishPicker(h.wish, k == HuntKind.LEGEND, h.state?.optBoolean("charm") == true) { h.wish = it }
+                Text(k.how, color = Ui.Sub, fontSize = 12.sp, lineHeight = 16.sp)
+            }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (k.mode == "RESET") Pill(if (h.timed) "✓ RNG timing" else "RNG timing", if (h.timed) HGood else Ui.Sub) { h.timed = !h.timed }
                 if (k != HuntKind.WATCH) Pill(if (h.turbo) "✓ Fast-forward" else "Fast-forward", if (h.turbo) HGood else Ui.Sub) { h.turbo = !h.turbo }

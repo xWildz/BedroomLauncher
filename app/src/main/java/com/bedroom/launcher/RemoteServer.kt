@@ -407,6 +407,7 @@ object RemoteActions {
         "cheatsave" -> RetroCheats.save(ctx, uri.getQueryParameter("path"), uri.getQueryParameter("data"))
         "shiny" -> ShinyHunter.json(ctx)
         "shinycheck" -> ShinyHunter.check(ctx)
+        "shinylog" -> ShinyHunter.logText(ctx)
         "shinysetup" -> ShinyHunter.setup(ctx, uri.getQueryParameter("on") == "1")
         "shinystart" -> ShinyHunter.start(
             ctx, uri.getQueryParameter("mode"), uri.getQueryParameter("ball")?.toIntOrNull() ?: 0, uri.getQueryParameter("turbo") == "1",

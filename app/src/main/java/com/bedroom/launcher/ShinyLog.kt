@@ -3,6 +3,10 @@ package com.bedroom.launcher
 import android.content.SharedPreferences
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.pow
 
 /** The shiny hunt's counter and history, kept in [p]. Used by the TV app and, for hunts on the phone, by TV Remote. */
@@ -67,4 +71,20 @@ class HuntLog(private val p: SharedPreferences) {
     fun reset() = p.edit().remove("count").remove("ms").remove("tally").remove("last").remove("end").apply()
 
     fun charm(on: Boolean) = p.edit().putBoolean("charm", on).apply()
+}
+
+/** What the shiny hunter did, step by step, kept across hunts so a failed one can be looked into afterwards. */
+class HuntTrace(private val file: File) {
+    @Synchronized
+    fun add(line: String) {
+        try {
+            file.appendText(SimpleDateFormat("MM-dd HH:mm:ss", Locale.US).format(Date()) + "  " + line + "\n")
+            if (file.length() > 60_000) file.writeText(file.readText().takeLast(40_000).substringAfter('\n'))
+        } catch (e: java.io.IOException) {
+            // A full disk mustn't stop a hunt.
+        }
+    }
+
+    @Synchronized
+    fun text(): String = try { file.readText().takeLast(30_000) } catch (e: java.io.IOException) { "" }
 }

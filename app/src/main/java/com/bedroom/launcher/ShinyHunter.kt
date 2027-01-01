@@ -21,10 +21,15 @@ object ShinyHunter {
     @Volatile private var plan: HuntPlan? = null
     @Volatile private var status = ""
     private var screenOn: PowerManager.WakeLock? = null
+    @Volatile private var lastCheck = ""
 
     private fun log(ctx: Context) = HuntLog(ctx.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE))
     private fun q(s: String) = "'" + s.replace("'", "'\\''") + "'"
     private fun err(msg: String) = JSONObject().put("ok", false).put("error", msg).toString()
+
+    private fun trace(ctx: Context) = HuntTrace(java.io.File(ctx.applicationContext.filesDir, "shiny-log.txt"))
+
+    fun logText(ctx: Context): String = JSONObject().put("ok", true).put("text", trace(ctx).text()).toString()
 
     // ---- what the phone shows
 
@@ -45,7 +50,10 @@ object ShinyHunter {
 
     /** state = ready, open (start the game), setup, core (wrong emulator) or error. */
     fun check(ctx: Context): String {
-        fun say(state: String, text: String) = JSONObject().put("ok", true).put("state", state).put("text", text).toString()
+        fun say(state: String, text: String): String {
+            if (hunt == null && text != lastCheck) { lastCheck = text; trace(ctx).add("Check: $state. $text") }
+            return JSONObject().put("ok", true).put("state", state).put("text", text).toString()
+        }
         RetroLink(CMD_PORT).use { link ->
             val v = link.version()
             if (v != null) {
@@ -112,13 +120,14 @@ object ShinyHunter {
         val pad = NetPad(PAD_PORT)
         var tick = System.nanoTime()
         fun clock(): Long = System.nanoTime().let { now -> ((now - tick) / 1_000_000).also { tick = now } }
-        val h = ShinyHunt(link, listOf(pad), todo, { status = it }, { mon -> log(app).checked(mon, clock()) })
+        val h = ShinyHunt(link, listOf(pad), todo, { status = it }, { mon -> log(app).checked(mon, clock()) }, onLog = { trace(app).add(it) })
         hunt = h
         plan = todo
         status = "Starting…"
         log(app).started(m)
         stayAwake(app, m != HuntMode.WATCH)
         thread(name = "shiny-hunt") {
+            trace(app).add("---- TV, Bedroom Home ${runCatching { app.packageManager.getPackageInfo(app.packageName, 0).versionName }.getOrNull()}, RetroArch ${link.version()}: ${link.status()}")
             val end = try {
                 h.run()
             } catch (e: Throwable) {

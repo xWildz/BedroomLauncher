@@ -1,5 +1,6 @@
 package com.bedroom.remote
 
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -71,6 +73,7 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
     var note by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var askSaved by remember { mutableStateOf(false) }
+    var logText by remember { mutableStateOf<String?>(null) }
     var checks by remember { mutableIntStateOf(0) }
     val saved = remember { ctx.getSharedPreferences("app", android.content.Context.MODE_PRIVATE) }
     var local by remember { mutableStateOf(LocalHunt.running || saved.getBoolean("shinyHere", false)) }
@@ -119,6 +122,26 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
         confirmButton = { TextButton(onClick = { askSaved = false; go() }) { Text("Yes, start") } },
         dismissButton = { TextButton(onClick = { askSaved = false }) { Text("Not yet") } },
     )
+
+    logText?.let { text ->
+        AlertDialog(
+            onDismissRequest = { logText = null },
+            title = { Text(if (local) "Hunt log: this phone" else "Hunt log: TV") },
+            text = {
+                // Newest at the bottom, so start there.
+                val scroll = rememberScrollState(Int.MAX_VALUE)
+                Text(text, fontSize = 11.sp, lineHeight = 15.sp, modifier = Modifier.heightIn(max = 420.dp).verticalScroll(scroll))
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    runCatching {
+                        ctx.startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text), "Share the hunt log"))
+                    }
+                }) { Text("Share") }
+            },
+            dismissButton = { TextButton(onClick = { logText = null }) { Text("Close") } },
+        )
+    }
 
     FullScreenPanel(onClose) {
         Column(Modifier.fillMaxSize().background(Ui.Bg).panelPadding().padding(14.dp)) {
@@ -216,7 +239,6 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
                             Switch(turbo, { turbo = it })
                         }
                     }
-                    note?.let { Text(it, color = SWarn, fontSize = 13.sp) }
                 }
 
                 val found = d?.optJSONArray("found")
@@ -235,9 +257,25 @@ fun ShinyDialog(tv: TvClient, onClose: () -> Unit) {
                     }
                 }) { Text("Turn the RetroArch settings off again", color = Ui.Sub, fontSize = 12.sp) }
             }
-            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(note.orEmpty(), color = SWarn, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                TextButton(onClick = {
+                    scope.launch {
+                        val r = ask("shinylog")
+                        logText = when {
+                            r == null -> "Can't reach the TV."
+                            !r.has("text") -> "Update Bedroom Home on the TV first (2.4.3 or newer)."
+                            else -> r.optString("text").ifBlank { "Nothing yet. It fills up once you start a hunt." }
+                        }
+                    }
+                }) { Text("Hunt log", color = Ui.Accent, fontSize = 13.sp) }
+            }
             if (running) Big("Stop", !busy, SWarn) { busy = true; scope.launch { ask("shinystop"); delay(800); ask("shiny")?.let { j = it }; busy = false } }
-            else Big(if (busy) "Starting…" else "Start hunting", !busy && ready?.optString("state") == "ready") { if (kind.mode == "RESET") askSaved = true else go() }
+            else Big(if (busy) "Starting…" else "Start hunting", !busy) {
+                // Always tappable, so it can say what's missing instead of just being gray.
+                if (ready?.optString("state") != "ready") note = "Not yet: " + (ready?.optString("text") ?: "still checking RetroArch, try again in a moment.")
+                else if (kind.mode == "RESET") askSaved = true else go()
+            }
         }
     }
 }

@@ -7,6 +7,7 @@ import com.bedroom.launcher.HuntLog
 import com.bedroom.launcher.HuntMode
 import com.bedroom.launcher.HuntPlace
 import com.bedroom.launcher.HuntPlan
+import com.bedroom.launcher.HuntTrace
 import com.bedroom.launcher.NetPad
 import com.bedroom.launcher.RetroLink
 import com.bedroom.launcher.ShinyHunt
@@ -32,6 +33,7 @@ object LocalHunt {
 
     private fun prefs(ctx: Context) = ctx.applicationContext.getSharedPreferences("shiny_phone", Context.MODE_PRIVATE)
     private fun log(ctx: Context) = HuntLog(prefs(ctx))
+    private fun trace(ctx: Context) = HuntTrace(java.io.File(ctx.applicationContext.filesDir, "shiny-log.txt"))
 
     /** Same requests and answers as the TV's shiny hunter, so one screen works for both. */
     fun action(ctx: Context, name: String, params: Map<String, String>): JSONObject = when (name) {
@@ -41,6 +43,7 @@ object LocalHunt {
                 put("state", "ready").put("text", "Open Super Emerald in RetroArch and load your save, then come back here and tap Start.")
             } else put("state", "error").put("text", "RetroArch isn't installed on this phone.")
         }
+        "shinylog" -> JSONObject().put("ok", true).put("text", trace(ctx).text())
         "shinystart" -> start(ctx, params)
         "shinystop" -> { hunt?.stop(); JSONObject().put("ok", true) }
         "shinyreset" -> if (running) err("Stop the hunt first") else { log(ctx).reset(); json(ctx) }
@@ -66,9 +69,10 @@ object LocalHunt {
         val link = RetroLink()
         val pad = NetPad()
         val log = log(ctx)
+        val trace = trace(ctx)
         var tick = System.nanoTime()
         fun clock(): Long = System.nanoTime().let { now -> ((now - tick) / 1_000_000).also { tick = now } }
-        val h = ShinyHunt(link, listOf(pad), todo, { status = it }, { log.checked(it, clock()) }, PLACE)
+        val h = ShinyHunt(link, listOf(pad), todo, { status = it }, { log.checked(it, clock()) }, PLACE, onLog = { trace.add(it) })
         synchronized(this) {
             if (running) return null
             hunt = h
@@ -76,6 +80,10 @@ object LocalHunt {
         status = "Starting…"
         log.started(todo.mode)
         return try {
+            trace.add(
+                "---- Phone ${android.os.Build.MODEL} Android ${android.os.Build.VERSION.RELEASE}, TV Remote " +
+                    "${runCatching { ctx.packageManager.getPackageInfo(ctx.packageName, 0).versionName }.getOrNull()}, RetroArch ${link.version()}: ${link.status()}",
+            )
             val end = try {
                 h.run()
             } catch (e: Throwable) {

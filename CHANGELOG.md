@@ -8,8 +8,8 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 
 | Current versions | |
 |---|---|
-| Bedroom Home (TV) | **2.4.2** (versionCode 51) |
-| TV Remote (phone) | **3.11.1 "Pocket Possum"** (versionCode 36) |
+| Bedroom Home (TV) | **2.4.3** (versionCode 52) |
+| TV Remote (phone) | **3.11.2 "Pocket Possum"** (versionCode 37) |
 | PC control panel | **v4.2.2** |
 
 > Older entries were reconstructed from the project notes and the APKs built along the way, so very early
@@ -18,6 +18,11 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## Bedroom Home (TV app)
+
+### 2.4.3 — 2027-01-01
+- **Shiny hunter: a log** of every step (kept across hunts), and while it waits it says what for: no answer from RetroArch,
+  no game, wrong core, or its menu is open.
+- Fixed: now and then (17 seconds out of every 18 minutes of play) it couldn't find the game.
 
 ### 2.4.2 — 2027-01-01
 - **Shiny hunter:** with RetroArch open but no game running, it said the emulator was the wrong one. It now asks to open the
@@ -208,6 +213,9 @@ Made for and tested on: **Philips 4K UHD Android TV, made by Funai** (Android TV
 ---
 
 ## TV Remote (phone app)
+
+### 3.11.2 "Pocket Possum" — 2027-01-01
+- **Shiny hunter: "Hunt log"** next to the Start button, with Share. Start hunting is always tappable and says what's missing.
 
 ### 3.11.1 "Pocket Possum" — 2027-01-01
 - **Fixed: the bottom of full-screen panels was cut off on Android 15 and newer**, so "Start hunting" couldn't be reached.

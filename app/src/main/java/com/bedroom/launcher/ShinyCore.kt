@@ -42,6 +42,16 @@ interface GameMemory {
 
     /** A RetroArch command that has no answer (RESET, FAST_FORWARD...). */
     fun command(cmd: String)
+
+    /** Why [read] gives nothing: a [Silence], or null if it does work. */
+    fun silence(): Silence?
+}
+
+/** What can be wrong between the hunter and the game, each with what the user can do about it. */
+enum class Silence(val text: String) {
+    NO_ANSWER("RetroArch isn't answering"),
+    NO_GAME("RetroArch is open, but no game is running"),
+    WRONG_CORE("The game isn't running on the mGBA core"),
 }
 
 interface GameButtons {
@@ -97,18 +107,28 @@ class RetroLink(commandPort: Int = 55355) : GameMemory, AutoCloseable {
         return null
     }
 
-    /** False when RetroArch is open without a game. Then it also says it has "no memory map". Null if it didn't answer. */
+    /** RetroArch's own words on what it's doing ("PLAYING <core>,<game>,..." or "CONTENTLESS"). Null if it didn't answer. */
     @Synchronized
-    fun gameOpen(): Boolean? {
+    fun status(): String? {
         repeat(3) {
             send("GET_STATUS")
             val until = System.nanoTime() + 400_000_000L
             while (System.nanoTime() < until) {
                 val r = receive(((until - System.nanoTime()) / 1_000_000).toInt()) ?: break
-                if (r.startsWith("GET_STATUS ")) return !r.contains("CONTENTLESS")
+                if (r.startsWith("GET_STATUS ")) return r.removePrefix("GET_STATUS ").trim()
             }
         }
         return null
+    }
+
+    /** False when RetroArch is open without a game. Then it also says it has "no memory map". Null if it didn't answer. */
+    fun gameOpen(): Boolean? = status()?.let { "CONTENTLESS" !in it }
+
+    override fun silence(): Silence? = when {
+        read(Gba.EWRAM, 4) != null -> null
+        version() == null -> Silence.NO_ANSWER
+        gameOpen() != true -> Silence.NO_GAME
+        else -> Silence.WRONG_CORE
     }
 
     @Synchronized
@@ -290,6 +310,17 @@ data class Moment(val screen: Int, val frames: Int, val keys: Int, val walking: 
 /** Finds and reads the interesting parts of the running game. */
 class GameView(private val mem: GameMemory) {
     private var main = 0
+
+    /** For the log: what the last [findMain] saw. */
+    var found = ""
+        private set
+
+    /** Nothing in memory changed during the last [findMain]: RetroArch is paused or its menu is open. */
+    var standing = false
+        private set
+
+    fun describe() = "party ${if (knowsParty) "known" else "not known yet"} at ${parties.joinToString { Integer.toHexString(it) }.ifEmpty { "-" }}, " +
+        "position ${if (savePointers.isEmpty()) "unknown" else "known"}"
     private var parties = listOf<Int>() // where the player's party may be
     private var savePointers = listOf<Int>()
 
@@ -313,7 +344,12 @@ class GameView(private val mem: GameMemory) {
                 (MonData.u32(b, o + 0x24) - MonData.u32(a, o + 0x24)) in 1..600 &&
                 MonData.u16(b, o + 0x28) and 0xFC00 == 0 && MonData.u16(b, o + 0x2C) and 0xFC00 == 0
         }
-        main = if (hits.size == 1) Gba.IWRAM + hits[0] else 0
+        // One word earlier can look right too (the counter before this one also counts frames): the later one is real.
+        val real = hits.filter { it + 4 !in hits }
+        main = if (real.size == 1) Gba.IWRAM + real[0] else 0
+        found = "${hits.size} match(es)" + (if (main != 0) ", using ${Integer.toHexString(main)}" else "") +
+            if (a.contentEquals(b)) ", the game stands still" else ""
+        standing = a.contentEquals(b)
         return main != 0
     }
 
@@ -451,6 +487,7 @@ class ShinyHunt(
     private val onChecked: (Mon) -> Unit,
     private val place: HuntPlace = HuntPlace.TV,
     private val random: Random = Random.Default,
+    private val onLog: (String) -> Unit = {},
 ) {
     @Volatile private var stop = false
     private val game = GameView(mem)
@@ -466,7 +503,16 @@ class ShinyHunt(
     private class Quit(val end: HuntEnd) : Exception()
     private fun problem(why: String): Nothing = throw Quit(HuntEnd.Problem(why))
 
-    fun run(): HuntEnd = try {
+    fun run(): HuntEnd {
+        onLog("START ${plan.mode} ball=${plan.ball} fast-forward=${plan.turbo}")
+        val end = hunt()
+        val now = game.moment()
+        onLog("END ${when (end) { is HuntEnd.Shiny -> "shiny ${end.mon}"; is HuntEnd.Problem -> end.why; HuntEnd.Stopped -> "stopped by you" }}" +
+            " | try $tries, last status \"$lastSaid\", screen ${now?.let { hex(it.screen) + (if (it.walking) " (walking)" else "") + " frame ${it.frames}" } ?: "can't be read"}, map ${hex(field)}")
+        return end
+    }
+
+    private fun hunt(): HuntEnd = try {
         when (plan.mode) {
             HuntMode.WATCH -> watch()
             HuntMode.RESET -> { takeOver(); resets() }
@@ -539,7 +585,12 @@ class ShinyHunt(
     }
 
     private var lastSaid = ""
-    private fun say(s: String) { if (s != lastSaid) { lastSaid = s; onStatus(s) } }
+    private fun say(s: String) { if (s != lastSaid) { lastSaid = s; onStatus(s); log(s) } }
+
+    /** The first tries are written down step by step; after that only what's out of the ordinary. */
+    private var tries = 0
+    private fun log(s: String) { if (tries <= 3) onLog(s) }
+    private fun hex(i: Int) = Integer.toHexString(i)
 
     /** How much quicker than normal the game runs, as a factor for waiting times (1 = normal, 0.25 = 4x or faster). */
     private var pace = 1.0
@@ -562,10 +613,22 @@ class ShinyHunt(
     private fun connect() {
         say("Finding the game…")
         val since = now()
+        var last = ""
         while (!game.findMain()) {
-            if (now() - since > maxOf(20_000, place.patienceMs / 3)) problem("I can't see Super Emerald. Open the game and load your save, then try again. If it is open: ${place.setup}")
+            val quiet = mem.silence()
+            val why = when {
+                quiet != null -> quiet.text
+                game.standing -> "RetroArch's menu is open or the game is paused"
+                else -> "The game is running, but I don't recognise it (${game.found})"
+            }
+            if (why != last) { last = why; onLog(why) }
+            if (now() - since > 2_500) say("$why. Waiting…")
+            // With the wrong emulator core, waiting won't help.
+            if (quiet == Silence.WRONG_CORE && now() - since > 5_000) problem("$why. Open Super Emerald with the mGBA core, then try again.")
+            if (now() - since > maxOf(20_000, place.patienceMs / 3)) problem("$why. Have Super Emerald open with your save loaded. ${if (quiet == Silence.NO_ANSWER) place.setup else ""}".trim())
             pause(700)
         }
+        onLog("Found the game: ${game.found}")
     }
 
     private fun takeOver() {
@@ -573,10 +636,12 @@ class ShinyHunt(
         if (game.inBattle()) problem("You're in a battle. Finish it first, then start the hunt.")
         if (plan.mode == HuntMode.WILD && !game.findParties()) problem("Load your save first, then start the hunt.")
         if (plan.mode == HuntMode.RESET) game.findParties() // none yet when hunting the very first starter
-        pad = pads.firstOrNull { heard(it) }
+        onLog(game.describe())
+        pad = pads.firstOrNull { p -> heard(p).also { onLog("Button test with the ${p.name}: ${if (it) "the game noticed" else "NOTHING happened"}") } }
             ?: problem("The game doesn't react to my button presses. ${place.setup}")
         repeat(4) { tap(Gba.B); pause(250) } // closes the Start menu if it's open
         field = theMap()
+        onLog("You're on the map (screen ${hex(field)})")
     }
 
     /** The screen the player walks around on: it has to stay put for a moment, outside of battles and menus. */
@@ -650,6 +715,7 @@ class ShinyHunt(
         var lost = 0
         if (plan.turbo) { say("Checking how fast the game can run…"); turboOn() }
         while (true) {
+            tries++
             say("Restarting the game…")
             val before = moment().frames
             mem.command("RESET")
@@ -661,16 +727,19 @@ class ShinyHunt(
                 pause(50)
             }
             if (!loadSave()) {
+                onLog("Try $tries: didn't get back to the map. Now on screen ${hex(moment().screen)}, passed ${bootLog.joinToString { hex(it) }}")
                 if (++lost >= 4) problem("I couldn't get back into the game after restarting it. Do you have an in-game save?")
                 continue
             }
             lost = 0
             val mon = meet()
             if (mon == null) {
+                onLog("Try $tries: pressed A, but no new Pokémon. Now on screen ${hex(moment().screen)}, ${game.describe()}")
                 if (++misses >= 3) problem("I pressed A for a while but no Pokémon showed up, 3 times in a row. Save right in front of it, facing it, then try again.")
                 continue
             }
             misses = 0
+            log("Try $tries: ${mon.name} Lv. ${mon.level}, shiny=${mon.shiny}")
             onChecked(mon)
             if (mon.shiny) return HuntEnd.Shiny(mon)
         }
@@ -678,6 +747,7 @@ class ShinyHunt(
 
     /** The screens between power-on and the map, learned the first time. */
     private var bootScreens = emptySet<Int>()
+    private var bootLog = emptyList<Int>()
 
     /**
      * From power-on through the title screen and CONTINUE, back to where the game was saved. False if an A press
@@ -686,7 +756,7 @@ class ShinyHunt(
     private fun loadSave(): Boolean {
         say("Loading your save…")
         val since = now()
-        val passed = HashSet<Int>()
+        val passed = LinkedHashSet<Int>()
         while (now() - since < 75_000) {
             tap(Gba.A)
             val next = now() + quick(random.nextLong(60, 300))
@@ -699,7 +769,7 @@ class ShinyHunt(
                     if (again == field) return true
                     if (again == m.screen) return false
                 }
-                passed += m.screen
+                if (passed.add(m.screen)) bootLog = passed.toList()
                 pause(10)
             } while (now() < next)
         }
